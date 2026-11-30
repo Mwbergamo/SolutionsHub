@@ -3,6 +3,8 @@
  * Fields: date (YYYY-MM-DD), title, text (1-2 sentences), articles [article ids to link].
  */
 window.HELP_CHANGELOG = [
+  { date: '2026-11-30', title: 'Meetings now send Outlook invitations', text: 'Log a Meeting now has a start and end time and an attendee box: add CodeBlue or outside email addresses and Save & Send Invite sends an Outlook invitation from you and puts the meeting on your calendar. Editing updates the invitation, and a new Cancel Meeting button cancels it.', articles: ['rel-meetings'] },
+  { date: '2026-11-30', title: 'Meetings Set This Week gauge', text: 'A front-page Relationships gauge shows one number: how many meetings were set (created) this week, Sunday to Saturday, excluding cancelled ones.', articles: ['rel-front-tiles', 'rel-meetings'] },
   { date: '2026-11-12', title: 'Marketing document hub launched', text: 'A filing cabinet by service pillar for marketing collateral: upload, download, search and sort documents, send one to a company contact by email, and see what has already been sent to each company.', articles: ['mkt-filing-cabinet', 'mkt-send-email', 'mkt-send-history'] },
   { date: '2026-11-12', title: 'Home screen now shows your day', text: 'The portal’s main screen is now your own dashboard -- Today’s Must-Dos, My Projects, My Territory Health and My Territory Finance -- with every tool moved to a menu on the left.', articles: ['home-screen', 'home-dashboard'] },
   { date: '2026-11-12', title: 'Outlook add-in: Relationships Hub', text: 'File an email as a Document, start a Meeting from it, or create a To-Do from it, right from Outlook’s reading pane. Rolling out to a pilot group first.', articles: ['rel-outlook-addin'] },
