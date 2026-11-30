@@ -561,11 +561,14 @@ function register_cw_put_company_with_retry(int $companyId, array $fieldsToSet, 
     // operand's value wins -- so every field in $fieldsToSet overrides the
     // fetched record, and everything else from the fetched record passes
     // through unchanged.
-    $modified = $fieldsToSet + $full;
+    // Company ID / Account ID are write-once: taken from the live record only.
+    $modified = cw_company_guard_build_payload($full, $fieldsToSet, 'register company ' . $companyId);
 
     for ($attempt = 0; $attempt < $maxAttempts; $attempt++) {
         try {
-            return register_cw_request('/company/companies/' . $companyId, [], 'PUT', $modified, 12, 4);
+            $result = register_cw_request('/company/companies/' . $companyId, [], 'PUT', $modified, 12, 4);
+            cw_company_guard_verify($full, $result, 'register company ' . $companyId);
+            return $result;
         } catch (Throwable $e) {
             $msg = $e->getMessage();
             $jsonStart = strpos($msg, '{');
@@ -605,6 +608,7 @@ function register_cw_put_company_with_retry(int $companyId, array $fieldsToSet, 
             if ($realKey === null) {
                 throw new RegisterConnectWiseError('Could not update company ' . $companyId . ': ' . $msg);
             }
+            cw_company_guard_assert_strippable((string) $realKey, 'register company ' . $companyId);
             unset($modified[$realKey]);
         }
     }

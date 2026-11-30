@@ -18,6 +18,9 @@
 
 declare(strict_types=1);
 
+// Write-once Company ID / Account ID guard (see that file's header).
+require_once __DIR__ . '/../../connectwise-company-guard.php';
+
 class RelationshipsConnectWiseError extends RuntimeException
 {
 }
@@ -410,16 +413,20 @@ function relationships_cw_sync_requeue_errors(PDO $pdo, string $table): int
 function relationships_cw_put_company_with_retry(string $cwCompanyId, array $fieldsToSet, int $maxAttempts = 5): array
 {
     $full = relationships_cw_request('/company/companies/' . rawurlencode($cwCompanyId), []);
-    $modified = $fieldsToSet + $full;
+    // Company ID / Account ID are write-once: taken from the live record only.
+    $modified = cw_company_guard_build_payload($full, $fieldsToSet, 'relationships company ' . $cwCompanyId);
 
     for ($attempt = 0; $attempt < $maxAttempts; $attempt++) {
         try {
-            return relationships_cw_request('/company/companies/' . rawurlencode($cwCompanyId), [], 'PUT', $modified);
+            $result = relationships_cw_request('/company/companies/' . rawurlencode($cwCompanyId), [], 'PUT', $modified);
+            cw_company_guard_verify($full, $result, 'relationships company ' . $cwCompanyId);
+            return $result;
         } catch (RelationshipsConnectWiseError $e) {
             $realKey = relationships_cw_offending_field($e->getMessage(), $modified);
             if ($realKey === null) {
                 throw $e;
             }
+            cw_company_guard_assert_strippable((string) $realKey, 'relationships company ' . $cwCompanyId);
             unset($modified[$realKey]);
         }
     }
@@ -486,15 +493,25 @@ function relationships_cw_offending_field(string $errorMessage, array $payload):
 function relationships_cw_put_entity_with_retry(string $path, array $fieldsToSet, int $maxAttempts = 5): array
 {
     $full = relationships_cw_request($path, []);
-    $modified = $fieldsToSet + $full;
+    $isCompany = cw_company_is_company_record_path($path);
+    $modified = $isCompany
+        ? cw_company_guard_build_payload($full, $fieldsToSet, $path)
+        : $fieldsToSet + $full;
 
     for ($attempt = 0; $attempt < $maxAttempts; $attempt++) {
         try {
-            return relationships_cw_request($path, [], 'PUT', $modified);
+            $result = relationships_cw_request($path, [], 'PUT', $modified);
+            if ($isCompany) {
+                cw_company_guard_verify($full, $result, $path);
+            }
+            return $result;
         } catch (RelationshipsConnectWiseError $e) {
             $realKey = relationships_cw_offending_field($e->getMessage(), $modified);
             if ($realKey === null) {
                 throw $e;
+            }
+            if ($isCompany) {
+                cw_company_guard_assert_strippable((string) $realKey, $path);
             }
             unset($modified[$realKey]);
         }
@@ -519,6 +536,14 @@ function relationships_cw_put_entity_with_retry(string $path, array $fieldsToSet
  */
 function relationships_cw_patch_then_put(string $path, array $patchOps, array $fieldsToSetOnFallback): array
 {
+    if (cw_company_is_company_record_path($path)) {
+        foreach ($patchOps as $op) {
+            $opField = ltrim((string) ($op['path'] ?? ''), '/');
+            if (cw_company_is_protected_field($opField)) {
+                throw new RelationshipsConnectWiseError('Refused: Company ' . $opField . ' is write-once and may not be changed.');
+            }
+        }
+    }
     try {
         $result = relationships_cw_request($path, [], 'PATCH', $patchOps);
         return ['method' => 'PATCH', 'result' => $result];

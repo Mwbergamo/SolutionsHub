@@ -25,6 +25,9 @@
 
 declare(strict_types=1);
 
+// Write-once Company ID / Account ID guard (see that file's header).
+require_once __DIR__ . '/../../connectwise-company-guard.php';
+
 class RatesheetConnectWiseError extends RuntimeException
 {
     // Decoded JSON error body, when ConnectWise's response was itself
@@ -274,16 +277,20 @@ function ratesheet_cw_resolve_field_name(string $field, array $payload): ?string
 function ratesheet_cw_put_company_with_retry(int $companyId, array $fields): array
 {
     $current = ratesheet_cw_request('/company/companies/' . $companyId, [], 'GET');
-    $payload = array_merge($current, $fields);
+    // Company ID / Account ID are write-once: taken from the live record only.
+    $payload = cw_company_guard_build_payload($current, $fields, 'ratesheet company ' . $companyId);
 
     for ($attempt = 1; $attempt <= 5; $attempt++) {
         try {
-            return ratesheet_cw_request('/company/companies/' . $companyId, [], 'PUT', $payload);
+            $result = ratesheet_cw_request('/company/companies/' . $companyId, [], 'PUT', $payload);
+            cw_company_guard_verify($current, $result, 'ratesheet company ' . $companyId);
+            return $result;
         } catch (RatesheetConnectWiseError $e) {
             $offending = ratesheet_cw_offending_field($e->getMessage(), $payload);
             if ($offending === null || $attempt === 5) {
                 throw $e;
             }
+            cw_company_guard_assert_strippable((string) $offending, 'ratesheet company ' . $companyId);
             unset($payload[$offending]);
         }
     }
