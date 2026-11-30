@@ -37,6 +37,31 @@
  *   { customer_id, subject, meeting_date: "YYYY-MM-DD", notes }
  *   -> { ok: true, meeting: {...} }
  *
+ * Meeting invites (2026-11-30, per Michael): a meeting is now a real Outlook
+ * appointment -- see meeting-invites.php for the full design. The signed-in
+ * rep is the organizer; the event is created on THEIR calendar via Microsoft
+ * Graph and Exchange sends the invitations.
+ *
+ * POST /relationships/api/meetings.php?action=create_meeting
+ *   adds (all optional; only the web app's scheduling form sends them):
+ *   { send_invite: true, meeting_time: "HH:MM", meeting_end_time: "HH:MM",
+ *     attendees: ["a@x.com", ...] }
+ *   send_invite requires both times; a meeting already in the past is logged
+ *   only (nothing sent) and may not name attendees.
+ *   Response meetings now also carry meeting_end_time, attendees:
+ *   [{email,name,internal}], outlook:{status,error,has_event}, cancelled_at.
+ *
+ * POST /relationships/api/meetings.php?action=update_meeting
+ *   also accepts meeting_time / meeting_end_time / attendees (full list,
+ *   replaces the stored one) and pushes the change to the SAME Outlook event
+ *   (creating it if the meeting never had one). A cancelled meeting can't be
+ *   edited.
+ *
+ * POST /relationships/api/meetings.php?action=cancel_meeting
+ *   { meeting_id, customer_id } -> cancels the Outlook event (attendees get a
+ *   cancellation) and marks the meeting cancelled. It stays in the list as
+ *   history and stops counting toward the front-page "Meetings Set This Week".
+ *
  * POST /relationships/api/meetings.php?action=add_task
  *   { meeting_id, description, assigned_to_name, due_date: "YYYY-MM-DD"|null }
  *   assigned_to_name must exactly match one of relationships_todo_roster().
@@ -245,13 +270,10 @@ if ($action === 'list') {
     }
     relationships_require_territory_scope($allowedTerritories, relationships_customer_territory($pdo, $customerId));
 
-    $meetingStmt = $pdo->prepare(
-        'SELECT id, subject, meeting_date, meeting_time, notes, logged_by_name, created_at, cw_push_status, cw_push_error,
-                edited_at, edited_by_name, cw_update_status, cw_update_error, source_email_document_id
-         FROM customer_meetings WHERE customer_id = :id ORDER BY id DESC'
-    );
+    $meetingStmt = $pdo->prepare('SELECT ' . RELATIONSHIPS_MEETING_COLUMNS . ' FROM customer_meetings WHERE customer_id = :id ORDER BY id DESC');
     $meetingStmt->execute([':id' => $customerId]);
     $meetingRows = $meetingStmt->fetchAll(PDO::FETCH_ASSOC);
+    $attendeesByMeeting = relationships_meeting_invite_attendees_for($pdo, array_map(static fn (array $m): int => (int) $m['id'], $meetingRows));
 
     $taskStmt = $pdo->prepare(
         'SELECT id, meeting_id, description, assigned_to_name, created_by_name, created_at, due_date,
@@ -266,7 +288,7 @@ if ($action === 'list') {
     }
 
     $meetings = array_map(
-        static fn (array $m): array => relationships_meeting_row($m, $tasksByMeeting[(int) $m['id']] ?? []),
+        static fn (array $m): array => relationships_meeting_row($m, $tasksByMeeting[(int) $m['id']] ?? [], $attendeesByMeeting[(int) $m['id']] ?? []),
         $meetingRows
     );
 
@@ -715,11 +737,43 @@ if ($action === 'update_meeting') {
     // Scoped to customer_id too, not just id -- a meeting_id alone being
     // valid isn't enough; it has to actually belong to the customer this
     // request's territory check just cleared.
-    $existingStmt = $pdo->prepare('SELECT id, cw_activity_id, cw_push_status FROM customer_meetings WHERE id = :id AND customer_id = :cid');
+    $existingStmt = $pdo->prepare(
+        'SELECT id, cw_activity_id, cw_push_status, outlook_event_id, outlook_organizer_email, cancelled_at
+         FROM customer_meetings WHERE id = :id AND customer_id = :cid'
+    );
     $existingStmt->execute([':id' => $meetingId, ':cid' => $customerId]);
     $existing = $existingStmt->fetch(PDO::FETCH_ASSOC);
     if ($existing === false) {
         relationships_respond(404, ['ok' => false, 'error' => 'Meeting not found.']);
+    }
+    if (!empty($existing['cancelled_at'])) {
+        relationships_respond(400, ['ok' => false, 'error' => 'This meeting was cancelled and can\'t be edited.']);
+    }
+
+    // Meeting invites (2026-11-30). The edit form sends the schedule
+    // (meeting_time/meeting_end_time) and the full attendee list; a caller
+    // that sends none of them (the pre-invite edit form) leaves schedule
+    // and invitees exactly as they were. Blank start+end on a meeting
+    // that never had a schedule means "no schedule" -- nothing goes to
+    // Outlook and the meeting is just logged, as before.
+    $scheduleTouched = array_key_exists('meeting_time', $data) || array_key_exists('meeting_end_time', $data);
+    $attendeesProvided = array_key_exists('attendees', $data);
+    $startRaw = trim((string) ($data['meeting_time'] ?? ''));
+    $endRaw = trim((string) ($data['meeting_end_time'] ?? ''));
+    $times = null;
+    if ($startRaw !== '' || $endRaw !== '') {
+        $times = relationships_meeting_invite_times($meetingDate, $startRaw, $endRaw);
+    }
+    $attendees = null; // null = leave the stored list alone
+    if ($attendeesProvided) {
+        $attendees = relationships_meeting_invite_parse_attendees($data['attendees'], (string) ($user['email'] ?? ''));
+        if ($attendees && $times === null) {
+            relationships_respond(400, ['ok' => false, 'error' => 'Pick a start and end time before inviting attendees.']);
+        }
+    }
+    $effectiveAttendees = $attendees ?? (relationships_meeting_invite_attendees_for($pdo, [$meetingId])[$meetingId] ?? []);
+    if ($times !== null && $times['is_past'] && $attendeesProvided && $attendees) {
+        relationships_respond(400, ['ok' => false, 'error' => 'This meeting starts in the past, so invitations can\'t be sent. Move it to a future time, or remove the attendees to just log it.']);
     }
 
     // Local save first, unconditionally -- same "save locally, log the
@@ -731,6 +785,16 @@ if ($action === 'update_meeting') {
         ':subj' => $subject, ':mdate' => $meetingDate, ':notes' => $notes,
         ':eat' => gmdate('c'), ':ename' => $user['name'], ':id' => $meetingId,
     ]);
+    if ($scheduleTouched) {
+        $pdo->prepare('UPDATE customer_meetings SET meeting_time = :st, meeting_end_time = :en WHERE id = :id')->execute([
+            ':st' => $times !== null ? substr($times['start_local'], 11, 5) : null,
+            ':en' => $times !== null ? substr($times['end_local'], 11, 5) : null,
+            ':id' => $meetingId,
+        ]);
+    }
+    if ($attendees !== null) {
+        relationships_meeting_invite_save_attendees($pdo, $meetingId, $attendees);
+    }
 
     $cwUpdate = ['status' => 'skipped', 'error' => null];
     $activityId = $existing['cw_activity_id'];
@@ -757,14 +821,85 @@ if ($action === 'update_meeting') {
             ->execute([':status' => 'skipped', ':id' => $meetingId]);
     }
 
-    $meetingStmt = $pdo->prepare(
-        'SELECT id, subject, meeting_date, notes, logged_by_name, created_at, cw_push_status, cw_push_error,
-                edited_at, edited_by_name, cw_update_status, cw_update_error
-         FROM customer_meetings WHERE id = :id'
-    );
+    // The Outlook event: push the edit to the SAME event (Exchange
+    // notifies attendees of the change), or create one if this meeting
+    // doesn't have one yet. Independent of the ConnectWise PATCH above.
+    if ($times !== null) {
+        relationships_meeting_invite_update_event(
+            $pdo, $user, $meetingId,
+            $existing['outlook_event_id'] !== null ? (string) $existing['outlook_event_id'] : null,
+            $existing['outlook_organizer_email'] !== null ? (string) $existing['outlook_organizer_email'] : null,
+            $subject, $notes, $times, $effectiveAttendees
+        );
+    }
+
+    $meetingStmt = $pdo->prepare('SELECT ' . RELATIONSHIPS_MEETING_COLUMNS . ' FROM customer_meetings WHERE id = :id');
     $meetingStmt->execute([':id' => $meetingId]);
-    $meeting = relationships_meeting_row($meetingStmt->fetch(PDO::FETCH_ASSOC), []);
+    $meeting = relationships_meeting_row(
+        $meetingStmt->fetch(PDO::FETCH_ASSOC),
+        [],
+        relationships_meeting_invite_attendees_for($pdo, [$meetingId])[$meetingId] ?? []
+    );
     relationships_respond(200, ['ok' => true, 'meeting' => $meeting]);
+}
+
+// Added 2026-11-30 (meeting invites): cancel a scheduled meeting. Attendees
+// get an Outlook cancellation from the organizer's mailbox (or, with no
+// attendees, the event is simply removed). The meeting row stays visible
+// as history, marked cancelled, and no longer counts toward the front-page
+// "Meetings set this week" gauge. Saved locally first, then Outlook -- a
+// failed Outlook cancel is recorded (outlook_status 'error') and shown as
+// a warning, NOT silently swallowed: the invite is then still live in
+// Outlook, so the rep needs to know to cancel it there.
+if ($action === 'cancel_meeting') {
+    $data = relationships_read_json_body();
+    $meetingId = (int) ($data['meeting_id'] ?? 0);
+    $customerId = (int) ($data['customer_id'] ?? 0);
+    if ($meetingId <= 0 || $customerId <= 0) {
+        relationships_respond(400, ['ok' => false, 'error' => 'Missing/invalid meeting_id or customer_id.']);
+    }
+    relationships_require_territory_scope($allowedTerritories, relationships_customer_territory($pdo, $customerId));
+
+    $existingStmt = $pdo->prepare(
+        'SELECT id, meeting_date, meeting_time, outlook_event_id, outlook_organizer_email, cancelled_at
+         FROM customer_meetings WHERE id = :id AND customer_id = :cid'
+    );
+    $existingStmt->execute([':id' => $meetingId, ':cid' => $customerId]);
+    $existing = $existingStmt->fetch(PDO::FETCH_ASSOC);
+    if ($existing === false) {
+        relationships_respond(404, ['ok' => false, 'error' => 'Meeting not found.']);
+    }
+    if (!empty($existing['cancelled_at'])) {
+        relationships_respond(400, ['ok' => false, 'error' => 'This meeting is already cancelled.']);
+    }
+    // A meeting that has already started can't be "cancelled" -- that
+    // would email attendees a cancellation for something that happened.
+    if (!empty($existing['outlook_event_id']) && !empty($existing['meeting_time'])) {
+        $startDt = DateTimeImmutable::createFromFormat('Y-m-d H:i', $existing['meeting_date'] . ' ' . $existing['meeting_time'], new DateTimeZone('America/New_York'));
+        if ($startDt !== false && $startDt < new DateTimeImmutable('now', new DateTimeZone('America/New_York'))) {
+            relationships_respond(400, ['ok' => false, 'error' => 'This meeting has already started, so it can\'t be cancelled.']);
+        }
+    }
+
+    $pdo->prepare('UPDATE customer_meetings SET cancelled_at = :at, cancelled_by_name = :by WHERE id = :id')
+        ->execute([':at' => gmdate('c'), ':by' => $user['name'], ':id' => $meetingId]);
+
+    $attendeeCount = count(relationships_meeting_invite_attendees_for($pdo, [$meetingId])[$meetingId] ?? []);
+    relationships_meeting_invite_cancel_event(
+        $pdo, $meetingId,
+        $existing['outlook_event_id'] !== null ? (string) $existing['outlook_event_id'] : null,
+        $existing['outlook_organizer_email'] !== null ? (string) $existing['outlook_organizer_email'] : null,
+        $attendeeCount > 0,
+        (string) $user['name']
+    );
+
+    $meetingStmt = $pdo->prepare('SELECT ' . RELATIONSHIPS_MEETING_COLUMNS . ' FROM customer_meetings WHERE id = :id');
+    $meetingStmt->execute([':id' => $meetingId]);
+    relationships_respond(200, ['ok' => true, 'meeting' => relationships_meeting_row(
+        $meetingStmt->fetch(PDO::FETCH_ASSOC),
+        [],
+        relationships_meeting_invite_attendees_for($pdo, [$meetingId])[$meetingId] ?? []
+    )]);
 }
 
 if ($action === 'add_task') {

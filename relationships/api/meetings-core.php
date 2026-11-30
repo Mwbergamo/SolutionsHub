@@ -40,6 +40,17 @@ require_once __DIR__ . '/_util.php';
 require_once __DIR__ . '/territory-access.php';
 require_once __DIR__ . '/connectwise-meeting-activity.php';
 require_once __DIR__ . '/task-email.php';
+require_once __DIR__ . '/meeting-invites.php';
+
+/**
+ * The customer_meetings columns relationships_meeting_row() reads -- ONE
+ * list shared by every SELECT that feeds it (list, create, update_meeting),
+ * so a new column can't be added to the row shape and forgotten in one of
+ * the queries. (Added 2026-11-30 with the meeting-invite columns.)
+ */
+const RELATIONSHIPS_MEETING_COLUMNS = 'id, subject, meeting_date, meeting_time, meeting_end_time, notes, logged_by_name, created_at,
+    cw_push_status, cw_push_error, edited_at, edited_by_name, cw_update_status, cw_update_error, source_email_document_id,
+    outlook_event_id, outlook_organizer_email, outlook_status, outlook_error, cancelled_at, cancelled_by_name';
 
 /**
  * This customer's connectwise_id, or null for a mock/unsynced customer --
@@ -106,7 +117,7 @@ function relationships_general_todo_row(array $r): array
     ];
 }
 
-function relationships_meeting_row(array $m, array $tasks): array
+function relationships_meeting_row(array $m, array $tasks, array $attendees = []): array
 {
     return [
         'id' => (int) $m['id'],
@@ -117,6 +128,20 @@ function relationships_meeting_row(array $m, array $tasks): array
         // meeting logged the normal way (the web app's own form has
         // never collected one).
         'meeting_time' => $m['meeting_time'] ?? null,
+        // Added 2026-11-30 (meeting invites): end clock time, the invitee
+        // list, and the Outlook event's own outcome -- same
+        // {status, error} shape as cw_push/cw_update. has_event tells the
+        // UI whether Edit/Cancel have a real calendar event behind them
+        // (the event id itself never leaves the server).
+        'meeting_end_time' => $m['meeting_end_time'] ?? null,
+        'attendees' => $attendees,
+        'outlook' => [
+            'status' => $m['outlook_status'] ?? null,
+            'error' => $m['outlook_error'] ?? null,
+            'has_event' => !empty($m['outlook_event_id']),
+        ],
+        'cancelled_at' => $m['cancelled_at'] ?? null,
+        'cancelled_by_name' => $m['cancelled_by_name'] ?? null,
         'notes' => $m['notes'],
         'logged_by_name' => $m['logged_by_name'],
         'created_at' => $m['created_at'],
@@ -250,6 +275,23 @@ function relationships_meetings_create(PDO $pdo, array $user, ?array $allowedTer
     }
     $meetingTime = relationships_meetings_validate_time($input['meeting_time'] ?? null);
 
+    // Meeting invites (2026-11-30). send_invite=true is what the web app's
+    // new scheduling form sends; the Outlook add-in's Create-a-Meeting
+    // never does, so it behaves exactly as before (no end time, no
+    // attendees, nothing sent to Outlook).
+    $sendInvite = !empty($input['send_invite']);
+    $inviteTimes = null;
+    $meetingEndTime = null;
+    $attendees = [];
+    if ($sendInvite) {
+        $inviteTimes = relationships_meeting_invite_times($meetingDate, (string) ($input['meeting_time'] ?? ''), (string) ($input['meeting_end_time'] ?? ''));
+        $meetingEndTime = substr($inviteTimes['end_local'], 11, 5);
+        $attendees = relationships_meeting_invite_parse_attendees($input['attendees'] ?? null, (string) ($user['email'] ?? ''));
+        if ($inviteTimes['is_past'] && $attendees) {
+            relationships_respond(400, ['ok' => false, 'error' => 'This meeting starts in the past, so invitations can\'t be sent. Move it to a future time, or remove the attendees to just log it.']);
+        }
+    }
+
     $custStmt = $pdo->prepare('SELECT id, connectwise_id, name, territory_name FROM customers WHERE id = :id');
     $custStmt->execute([':id' => $customerId]);
     $customer = $custStmt->fetch(PDO::FETCH_ASSOC);
@@ -263,14 +305,17 @@ function relationships_meetings_create(PDO $pdo, array $user, ?array $allowedTer
     // Local save first, unconditionally -- per this integration's standing
     // "save locally, log the ConnectWise failure" instruction.
     $insert = $pdo->prepare(
-        'INSERT INTO customer_meetings (customer_id, subject, meeting_date, meeting_time, notes, logged_by_user_id, logged_by_name, source_email_document_id)
-         VALUES (:cid, :subj, :mdate, :mtime, :notes, :uid, :uname, :srcdoc)'
+        'INSERT INTO customer_meetings (customer_id, subject, meeting_date, meeting_time, meeting_end_time, notes, logged_by_user_id, logged_by_name, source_email_document_id)
+         VALUES (:cid, :subj, :mdate, :mtime, :mend, :notes, :uid, :uname, :srcdoc)'
     );
     $insert->execute([
-        ':cid' => $customerId, ':subj' => $subject, ':mdate' => $meetingDate, ':mtime' => $meetingTime, ':notes' => $notes,
+        ':cid' => $customerId, ':subj' => $subject, ':mdate' => $meetingDate, ':mtime' => $meetingTime, ':mend' => $meetingEndTime, ':notes' => $notes,
         ':uid' => $user['id'], ':uname' => $user['name'], ':srcdoc' => $sourceEmailDocumentId,
     ]);
     $meetingId = (int) $pdo->lastInsertId();
+    if ($attendees) {
+        relationships_meeting_invite_save_attendees($pdo, $meetingId, $attendees);
+    }
 
     $cwCompanyId = relationships_meetings_cw_id($pdo, $customerId);
     if ($cwCompanyId !== null) {
@@ -296,13 +341,21 @@ function relationships_meetings_create(PDO $pdo, array $user, ?array $allowedTer
             ->execute([':status' => 'skipped', ':id' => $meetingId]);
     }
 
-    $meetingStmt = $pdo->prepare(
-        'SELECT id, subject, meeting_date, meeting_time, notes, logged_by_name, created_at, cw_push_status, cw_push_error,
-                edited_at, edited_by_name, cw_update_status, cw_update_error, source_email_document_id
-         FROM customer_meetings WHERE id = :id'
-    );
+    // The Outlook appointment, last -- independent of the ConnectWise
+    // Activity above (neither blocks the other; each records its own
+    // outcome on the row). Only for meetings created through the new
+    // scheduling form (send_invite) -- see relationships_meeting_invite_*().
+    if ($sendInvite && $inviteTimes !== null) {
+        relationships_meeting_invite_create_event($pdo, $user, $meetingId, $subject, $notes, $inviteTimes, $attendees);
+    }
+
+    $meetingStmt = $pdo->prepare('SELECT ' . RELATIONSHIPS_MEETING_COLUMNS . ' FROM customer_meetings WHERE id = :id');
     $meetingStmt->execute([':id' => $meetingId]);
-    return ['ok' => true, 'meeting' => relationships_meeting_row($meetingStmt->fetch(PDO::FETCH_ASSOC), [])];
+    return ['ok' => true, 'meeting' => relationships_meeting_row(
+        $meetingStmt->fetch(PDO::FETCH_ASSOC),
+        [],
+        relationships_meeting_invite_attendees_for($pdo, [$meetingId])[$meetingId] ?? []
+    )];
 }
 
 /**

@@ -120,6 +120,40 @@ function relationships_leaderboard_week_start_utc(): string
 }
 
 /**
+ * Start of the current SUNDAY-to-SATURDAY week, as a UTC "Y-m-d H:i:s"
+ * string (comparable directly against created_at, which is SQLite
+ * datetime('now') -- always UTC), plus the exclusive end bound seven days
+ * later. Added 2026-11-30 for the "Meetings Set This Week" gauge, per
+ * Michael: "(Sunday-Saturday)".
+ *
+ * NOT the same boundary as relationships_leaderboard_week_start_utc()
+ * above, which is Monday-to-Sunday (the 2026-09-23 leaderboards asked for
+ * a Sunday-night reset). Both are intentionally left as each feature's
+ * author specified; the two meeting counts on the front page can therefore
+ * disagree on a Sunday -- the gauge has already rolled over to the new
+ * week, the leaderboard has not.
+ *
+ * Computed fresh per request in America/New_York (the zone every other
+ * rep-facing "now" here uses), so the count resets at Eastern midnight
+ * between Saturday and Sunday with no job or stored state.
+ *
+ * @param DateTimeImmutable|null $now Test seam only.
+ * @return array{0:string,1:string} [start (inclusive), end (exclusive)], both UTC
+ */
+function relationships_sunday_week_bounds_utc(?DateTimeImmutable $now = null): array
+{
+    $eastern = new DateTimeZone('America/New_York');
+    $utc = new DateTimeZone('UTC');
+    // $now is injectable only so the Sunday/Saturday boundary can be tested
+    // at an exact instant; every real caller passes nothing.
+    $now = ($now ?? new DateTimeImmutable('now'))->setTimezone($eastern);
+    $daysSinceSunday = (int) $now->format('w'); // 0 (Sunday) .. 6 (Saturday)
+    $start = $now->setTime(0, 0, 0)->modify('-' . $daysSinceSunday . ' days');
+    $end = $start->modify('+7 days');
+    return [$start->setTimezone($utc)->format('Y-m-d H:i:s'), $end->setTimezone($utc)->format('Y-m-d H:i:s')];
+}
+
+/**
  * Shared shape for both leaderboards below -- ranked {name, count} rows,
  * already sorted highest-first (ties broken alphabetically so the result
  * is stable) and capped at the top 3.
@@ -375,6 +409,32 @@ if ($action === 'overview') {
         $todoFuture += (int) ($todoCountRow['future'] ?? 0);
     }
 
+    // "Meetings Set This Week" gauge -- added 2026-11-30 per Michael: one
+    // number, the meetings CREATED in the Hub this Sunday-Saturday week
+    // (created_at -- when the meeting was set up here, not its own
+    // meeting_date, so a meeting made today for next month counts today).
+    // Same company-wide, territory-scoped footing as the other counts on
+    // this page (a restricted rep sees their own territories' meetings).
+    // Excluded: cancelled meetings (not "set" any more) and the invisible
+    // per-customer "Email To-Dos" placeholder rows the Outlook add-in
+    // mints to hold to-dos (customers.email_todos_meeting_id) -- those are
+    // plumbing, not meetings anyone scheduled.
+    [$meetingsWeekStartUtc, $meetingsWeekEndUtc] = relationships_sunday_week_bounds_utc();
+    $meetingsWeekStmt = $pdo->prepare(
+        "SELECT COUNT(*)
+         FROM customer_meetings cm
+         JOIN customers c ON c.id = cm.customer_id
+         WHERE cm.created_at >= :weekStart AND cm.created_at < :weekEnd
+               AND cm.cancelled_at IS NULL
+               AND cm.id NOT IN (SELECT email_todos_meeting_id FROM customers WHERE email_todos_meeting_id IS NOT NULL)
+               {$todoTerritoryFilter['sql']}"
+    );
+    $meetingsWeekStmt->execute(array_merge(
+        [':weekStart' => $meetingsWeekStartUtc, ':weekEnd' => $meetingsWeekEndUtc],
+        $todoTerritoryFilter['params']
+    ));
+    $meetingsThisWeek = (int) $meetingsWeekStmt->fetchColumn();
+
     // "Top 50" clients by Dollars Billed YTD -- added 2026-10-22 per
     // Michael's request, same company-wide (no territory filter) scope as
     // portfolio_billing_trend above, since the point is one list of
@@ -398,6 +458,7 @@ if ($action === 'overview') {
         ['key' => 'portfolio_billing_trend', 'label' => 'Portfolio Billing Trend', 'value' => null, 'format' => 'trend', 'trend' => $portfolioBillingTrend],
         ['key' => 'outgrow_stale', 'label' => '60+ Days Since Last OutGrow Touch', 'value' => $outgrowStaleCount, 'format' => 'count'],
         ['key' => 'todo_overview', 'label' => 'To-Do List', 'format' => 'todo3', 'overdue' => $todoOverdue, 'due_today' => $todoDueToday, 'future' => $todoFuture],
+        ['key' => 'meetings_this_week', 'label' => 'Meetings Set This Week', 'value' => $meetingsThisWeek, 'format' => 'count'],
         ['key' => 'top_clients', 'label' => 'Top 50 Clients YTD', 'value' => $topClientsCount, 'format' => 'launch', 'generated_at' => $topClientsMeta['last_synced']],
     ];
 
