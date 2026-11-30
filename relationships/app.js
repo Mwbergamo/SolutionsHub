@@ -429,6 +429,22 @@
     meetingDraftSubject: '',
     meetingDraftDate: '',
     meetingDraftNotes: '',
+    // Meeting invites (2026-11-30) -- a Hub meeting is now a real Outlook
+    // appointment: start/end time and an invitee list (emails, internal and
+    // external alike). *AttendeeText is whatever's typed in the box but not
+    // yet turned into a chip; it's folded in at save time so a rep who
+    // types an address and hits Save without pressing Enter isn't silently
+    // left with an un-invited attendee.
+    meetingDraftStart: '',
+    meetingDraftEnd: '',
+    meetingDraftAttendees: [], // [email, ...] (lower-cased, de-duplicated)
+    meetingDraftAttendeeText: '',
+    meetingEditDraftStart: '',
+    meetingEditDraftEnd: '',
+    meetingEditDraftAttendees: [],
+    meetingEditDraftAttendeeText: '',
+    meetingCancelConfirmId: null, // meeting id showing its "are you sure?" step
+    meetingCancellingId: null, // meeting id mid-cancel (buttons disabled)
     meetingSaving: false,
     openMeetingId: null, // which logged meeting is expanded, if any
     taskAddOpenForMeeting: null, // meeting id whose "+ Add Task" form is open, if any
@@ -1268,6 +1284,12 @@
     state.meetingDraftSubject = '';
     state.meetingDraftDate = '';
     state.meetingDraftNotes = '';
+    state.meetingDraftStart = '';
+    state.meetingDraftEnd = '';
+    state.meetingDraftAttendees = [];
+    state.meetingDraftAttendeeText = '';
+    state.meetingCancelConfirmId = null;
+    state.meetingCancellingId = null;
     state.meetingSaving = false;
     state.openMeetingId = null;
     state.taskAddOpenForMeeting = null;
@@ -1282,6 +1304,10 @@
     state.meetingEditDraftSubject = '';
     state.meetingEditDraftDate = '';
     state.meetingEditDraftNotes = '';
+    state.meetingEditDraftStart = '';
+    state.meetingEditDraftEnd = '';
+    state.meetingEditDraftAttendees = [];
+    state.meetingEditDraftAttendeeText = '';
     state.meetingEditSaving = false;
     // pendingTaskFocus is deliberately NOT cleared here -- openCustomerAtTask()
     // sets it BEFORE calling selectCustomer(), which calls resetMeetingsState()
@@ -1622,6 +1648,171 @@
     });
   }
 
+  // ---- Meeting invites (2026-11-30) ---------------------------------------
+  // A Hub meeting is now a real Outlook appointment: subject + body (notes),
+  // a date with start/end time, and invitees typed in by email address --
+  // CodeBlue staff and outside contacts alike. The signed-in rep is the
+  // organizer; the server (api/meetings.php, meeting-invites.php) creates
+  // the event on THEIR calendar and Exchange sends the invitations. Saving
+  // always works even if Outlook doesn't (see the warning in meetingRowHtml()).
+
+  var INTERNAL_EMAIL_DOMAIN = 'codebluetechnology.com';
+  var EMAIL_RE = /^[^\s@,;<>()]+@[^\s@,;<>()]+\.[^\s@,;<>()]+$/;
+
+  function isInternalEmail(email) {
+    return String(email).toLowerCase().slice(String(email).lastIndexOf('@') + 1) === INTERNAL_EMAIL_DOMAIN;
+  }
+
+  // "09:05" -> "9:05 AM" (plain string math -- no Date, so no timezone drift).
+  function fmtMeetingClock(hhmm) {
+    var m = /^(\d{2}):(\d{2})$/.exec(hhmm || '');
+    if (!m) return '';
+    var h = parseInt(m[1], 10);
+    return ((h % 12) || 12) + ':' + m[2] + ' ' + (h < 12 ? 'AM' : 'PM');
+  }
+
+  // "09:00" + 30 -> "09:30", capped at 23:59 (a meeting is one date, two clock times).
+  function addMinutesToClock(hhmm, minutes) {
+    var m = /^(\d{2}):(\d{2})$/.exec(hhmm || '');
+    if (!m) return '';
+    var total = Math.min(parseInt(m[1], 10) * 60 + parseInt(m[2], 10) + minutes, 23 * 60 + 59);
+    var h = Math.floor(total / 60), mi = total % 60;
+    return (h < 10 ? '0' : '') + h + ':' + (mi < 10 ? '0' : '') + mi;
+  }
+
+  function meetingWhenLabel(m) {
+    var out = fmtOutgrowDate(m.meeting_date);
+    if (m.meeting_time) {
+      out += ' · ' + fmtMeetingClock(m.meeting_time) + (m.meeting_end_time ? '–' + fmtMeetingClock(m.meeting_end_time) : '');
+    }
+    return out;
+  }
+
+  // Splits whatever was typed/pasted ("a@x.com; b@y.com, c@z.com") into
+  // addresses that look valid and tokens that don't.
+  function parseAttendeeText(text) {
+    var valid = [], invalid = [];
+    String(text || '').split(/[\s,;]+/).forEach(function (tok) {
+      tok = tok.trim();
+      if (!tok) return;
+      if (EMAIL_RE.test(tok)) valid.push(tok.toLowerCase()); else invalid.push(tok);
+    });
+    return { valid: valid, invalid: invalid };
+  }
+
+  // which: 'add' (the + Log a Meeting form) or 'edit' (the Edit Meeting form).
+  function attendeeKeys(which) {
+    return which === 'edit'
+      ? { list: 'meetingEditDraftAttendees', text: 'meetingEditDraftAttendeeText', input: 'meetingEditAttendeeInput' }
+      : { list: 'meetingDraftAttendees', text: 'meetingDraftAttendeeText', input: 'meetingAttendeeInput' };
+  }
+
+  // Turns the typed text into chips. Anything that isn't a plausible email
+  // address stays in the box and an error says so. Returns true if nothing
+  // was left over.
+  function commitAttendeeText(which) {
+    var k = attendeeKeys(which);
+    var parsed = parseAttendeeText(state[k.text]);
+    parsed.valid.forEach(function (e) {
+      if (state[k.list].indexOf(e) === -1) state[k.list].push(e);
+    });
+    state[k.text] = parsed.invalid.join(' ');
+    if (parsed.invalid.length) {
+      state.meetingsError = '“' + parsed.invalid[0] + '” doesn’t look like an email address.';
+      return false;
+    }
+    return true;
+  }
+
+  function focusAttendeeInput(which) {
+    var id = attendeeKeys(which).input;
+    setTimeout(function () { var el = document.getElementById(id); if (el) { el.focus(); } }, 0);
+  }
+
+  function attendeeChipsHtml(emails, which) {
+    return emails.map(function (e) {
+      return '<span class="attendee-chip ' + (isInternalEmail(e) ? 'internal' : 'external') + '" title="' + (isInternalEmail(e) ? 'CodeBlue' : 'Outside CodeBlue') + '">' +
+        escapeHtml(e) +
+        (which ? '<button type="button" class="attendee-chip-x" data-action="meeting-attendee-remove" data-which="' + which + '" data-email="' + escapeHtml(e) + '" title="Remove">×</button>' : '') +
+      '</span>';
+    }).join('');
+  }
+
+  // Shared by the add and edit forms: schedule row + body + attendee editor.
+  function meetingScheduleFieldsHtml(which, v) {
+    var pfx = which === 'edit' ? 'meetingEdit' : 'meeting';
+    var k = attendeeKeys(which);
+    return '<div class="meeting-schedule-row">' +
+        '<label class="meeting-schedule-field">Date<input type="date" id="' + pfx + 'DateInput" class="meeting-form-input" value="' + escapeHtml(v.date) + '"></label>' +
+        '<label class="meeting-schedule-field">Start<input type="time" id="' + pfx + 'StartInput" class="meeting-form-input" value="' + escapeHtml(v.start) + '"></label>' +
+        '<label class="meeting-schedule-field">End<input type="time" id="' + pfx + 'EndInput" class="meeting-form-input" value="' + escapeHtml(v.end) + '"></label>' +
+      '</div>' +
+      '<div class="meeting-attendees-edit">' +
+        '<div class="meeting-attendee-chips">' + attendeeChipsHtml(v.attendees, which) + '</div>' +
+        '<div class="meeting-attendee-entry">' +
+          '<input type="text" id="' + k.input + '" class="meeting-form-input" placeholder="Invite by email — CodeBlue or outside (press Enter to add)" value="' + escapeHtml(v.attendeeText) + '" maxlength="500" autocomplete="off">' +
+          '<button type="button" class="vendor-field-btn secondary" data-action="meeting-attendee-add" data-which="' + which + '">Add</button>' +
+        '</div>' +
+      '</div>';
+  }
+
+  // Validates the shared schedule/attendee draft and returns the request
+  // fields, or null (after setting state.meetingsError) if something's off.
+  function collectMeetingInvite(which, date, start, end) {
+    if (!start || !end) {
+      state.meetingsError = 'Pick a start and end time.';
+      return null;
+    }
+    if (end <= start) {
+      state.meetingsError = 'The end time has to be after the start time.';
+      return null;
+    }
+    if (!commitAttendeeText(which)) return null;
+    return { meeting_time: start, meeting_end_time: end, attendees: state[attendeeKeys(which).list].slice() };
+  }
+
+  // Wires one attendee text box: typing is mirrored into state (no
+  // re-render, so focus isn't lost), and Enter / comma / semicolon turn
+  // what's typed into chips.
+  function wireAttendeeInput(which) {
+    var k = attendeeKeys(which);
+    var el = document.getElementById(k.input);
+    if (!el) return;
+    el.addEventListener('input', function (e) { state[k.text] = e.target.value; });
+    el.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === ',' || e.key === ';') {
+        e.preventDefault();
+        state[k.text] = e.target.value;
+        state.meetingsError = null;
+        commitAttendeeText(which);
+        render();
+        focusAttendeeInput(which);
+      }
+    });
+  }
+
+  // When a start time is picked and no end is set yet, default the end to
+  // 30 minutes later (written straight into the end box -- no re-render).
+  function wireStartEnd(which) {
+    var pfx = which === 'edit' ? 'meetingEdit' : 'meeting';
+    var startKey = which === 'edit' ? 'meetingEditDraftStart' : 'meetingDraftStart';
+    var endKey = which === 'edit' ? 'meetingEditDraftEnd' : 'meetingDraftEnd';
+    var startEl = document.getElementById(pfx + 'StartInput');
+    var endEl = document.getElementById(pfx + 'EndInput');
+    if (startEl) {
+      startEl.addEventListener('input', function (e) {
+        state[startKey] = e.target.value;
+        if (!state[endKey] && e.target.value) {
+          state[endKey] = addMinutesToClock(e.target.value, 30);
+          if (endEl) endEl.value = state[endKey];
+        }
+      });
+    }
+    if (endEl) {
+      endEl.addEventListener('input', function (e) { state[endKey] = e.target.value; });
+    }
+  }
+
   function saveMeeting(customerId) {
     var subject = (state.meetingDraftSubject || '').trim();
     var date = state.meetingDraftDate;
@@ -1630,11 +1821,17 @@
       render();
       return;
     }
+    var invite = collectMeetingInvite('add', date, state.meetingDraftStart, state.meetingDraftEnd);
+    if (!invite) {
+      render();
+      return;
+    }
     state.meetingSaving = true;
     state.meetingsError = null;
     render();
     apiPost('api/meetings.php?action=create_meeting', {
-      customer_id: customerId, subject: subject, meeting_date: date, notes: state.meetingDraftNotes || ''
+      customer_id: customerId, subject: subject, meeting_date: date, notes: state.meetingDraftNotes || '',
+      send_invite: true, meeting_time: invite.meeting_time, meeting_end_time: invite.meeting_end_time, attendees: invite.attendees
     }).then(function (r) {
       state.meetingSaving = false;
       if (r.data && r.data.ok) {
@@ -1643,9 +1840,15 @@
         state.meetingDraftSubject = '';
         state.meetingDraftDate = '';
         state.meetingDraftNotes = '';
+        state.meetingDraftStart = '';
+        state.meetingDraftEnd = '';
+        state.meetingDraftAttendees = [];
+        state.meetingDraftAttendeeText = '';
         state.openMeetingId = r.data.meeting.id;
-        if (r.data.meeting.cw_push && r.data.meeting.cw_push.status === 'error') {
-          state.meetingsError = 'Saved here, but didn\u2019t reach ConnectWise: ' + r.data.meeting.cw_push.error;
+        if (r.data.meeting.outlook && r.data.meeting.outlook.status === 'error') {
+          state.meetingsError = 'Saved here, but the Outlook invitation didn’t go out: ' + r.data.meeting.outlook.error;
+        } else if (r.data.meeting.cw_push && r.data.meeting.cw_push.status === 'error') {
+          state.meetingsError = 'Saved here, but didn’t reach ConnectWise: ' + r.data.meeting.cw_push.error;
         }
       } else {
         state.meetingsError = (r.data && r.data.error) || 'Could not save the meeting.';
@@ -1653,7 +1856,7 @@
       render();
     }).catch(function () {
       state.meetingSaving = false;
-      state.meetingsError = 'Could not save the meeting \u2014 check your connection and try again.';
+      state.meetingsError = 'Could not save the meeting — check your connection and try again.';
       render();
     });
   }
@@ -1662,7 +1865,9 @@
   // meeting after it's been saved." Same request/response shape as
   // saveMeeting() above, pointed at update_meeting instead of
   // create_meeting, and merged back into the existing state.meetings
-  // array (by id) instead of prepended as a new row.
+  // array (by id) instead of prepended as a new row. 2026-11-30: also
+  // carries the schedule and invitee list; the server pushes the change to
+  // the SAME Outlook event, and Exchange re-notifies the attendees.
   function saveMeetingEdit(meetingId, customerId) {
     var subject = (state.meetingEditDraftSubject || '').trim();
     var date = state.meetingEditDraftDate;
@@ -1671,11 +1876,28 @@
       render();
       return;
     }
+    // A meeting logged before invites existed has no schedule; leaving both
+    // times blank keeps it that way (and sends nothing to Outlook).
+    var start = state.meetingEditDraftStart, end = state.meetingEditDraftEnd;
+    var invite;
+    if (!start && !end) {
+      if (!commitAttendeeText('edit')) { render(); return; }
+      if (state.meetingEditDraftAttendees.length) {
+        state.meetingsError = 'Pick a start and end time before inviting attendees.';
+        render();
+        return;
+      }
+      invite = { meeting_time: '', meeting_end_time: '', attendees: [] };
+    } else {
+      invite = collectMeetingInvite('edit', date, start, end);
+      if (!invite) { render(); return; }
+    }
     state.meetingEditSaving = true;
     state.meetingsError = null;
     render();
     apiPost('api/meetings.php?action=update_meeting', {
-      meeting_id: meetingId, customer_id: customerId, subject: subject, meeting_date: date, notes: state.meetingEditDraftNotes || ''
+      meeting_id: meetingId, customer_id: customerId, subject: subject, meeting_date: date, notes: state.meetingEditDraftNotes || '',
+      meeting_time: invite.meeting_time, meeting_end_time: invite.meeting_end_time, attendees: invite.attendees
     }).then(function (r) {
       state.meetingEditSaving = false;
       if (r.data && r.data.ok) {
@@ -1689,8 +1911,10 @@
           return updated;
         });
         state.meetingEditingId = null;
-        if (updated.cw_update && updated.cw_update.status === 'error') {
-          state.meetingsError = 'Saved here, but the edit didn\u2019t reach ConnectWise: ' + updated.cw_update.error;
+        if (updated.outlook && updated.outlook.status === 'error') {
+          state.meetingsError = 'Saved here, but the change didn’t reach Outlook: ' + updated.outlook.error;
+        } else if (updated.cw_update && updated.cw_update.status === 'error') {
+          state.meetingsError = 'Saved here, but the edit didn’t reach ConnectWise: ' + updated.cw_update.error;
         }
       } else {
         state.meetingsError = (r.data && r.data.error) || 'Could not save the changes.';
@@ -1698,7 +1922,38 @@
       render();
     }).catch(function () {
       state.meetingEditSaving = false;
-      state.meetingsError = 'Could not save the changes \u2014 check your connection and try again.';
+      state.meetingsError = 'Could not save the changes — check your connection and try again.';
+      render();
+    });
+  }
+
+  // Cancel a scheduled meeting: attendees get an Outlook cancellation from
+  // the organizer's mailbox. The meeting stays in the list, marked
+  // cancelled (history), and stops counting toward "Meetings Set This Week".
+  function cancelMeeting(meetingId, customerId) {
+    state.meetingCancellingId = meetingId;
+    state.meetingsError = null;
+    render();
+    apiPost('api/meetings.php?action=cancel_meeting', { meeting_id: meetingId, customer_id: customerId }).then(function (r) {
+      state.meetingCancellingId = null;
+      state.meetingCancelConfirmId = null;
+      if (r.data && r.data.ok) {
+        var updated = r.data.meeting;
+        state.meetings = (state.meetings || []).map(function (m) {
+          if (m.id !== meetingId) return m;
+          updated.tasks = m.tasks;
+          return updated;
+        });
+        if (updated.outlook && updated.outlook.status === 'error') {
+          state.meetingsError = 'Cancelled here, but Outlook didn’t cancel it — the invitation is still live. Cancel it in Outlook too: ' + updated.outlook.error;
+        }
+      } else {
+        state.meetingsError = (r.data && r.data.error) || 'Could not cancel the meeting.';
+      }
+      render();
+    }).catch(function () {
+      state.meetingCancellingId = null;
+      state.meetingsError = 'Could not cancel the meeting — check your connection and try again.';
       render();
     });
   }
@@ -7495,10 +7750,11 @@
     if (state.meetingAddOpen) {
       html += '<div class="meeting-add-form">' +
         '<input type="text" id="meetingSubjectInput" class="meeting-form-input" placeholder="Subject (e.g. CRC Check-in 9/15/2026 - Services Review)" value="' + escapeHtml(state.meetingDraftSubject) + '" maxlength="200">' +
-        '<input type="date" id="meetingDateInput" class="meeting-form-input" value="' + escapeHtml(state.meetingDraftDate) + '">' +
-        '<textarea id="meetingNotesInput" class="meeting-form-textarea" placeholder="Notes from the meeting…" rows="3">' + escapeHtml(state.meetingDraftNotes) + '</textarea>' +
+        meetingScheduleFieldsHtml('add', { date: state.meetingDraftDate, start: state.meetingDraftStart, end: state.meetingDraftEnd, attendees: state.meetingDraftAttendees, attendeeText: state.meetingDraftAttendeeText }) +
+        '<textarea id="meetingNotesInput" class="meeting-form-textarea" placeholder="Message to attendees / meeting notes…" rows="4">' + escapeHtml(state.meetingDraftNotes) + '</textarea>' +
+        '<div class="meeting-form-hint">Saving sends an Outlook invitation from your calendar to everyone listed above and puts the meeting on your calendar. A meeting that\u2019s already happened is just logged \u2014 nothing is sent.</div>' +
         '<div class="meeting-form-actions">' +
-          '<button type="button" class="vendor-field-btn primary" data-action="meeting-save" data-customer="' + customerId + '" ' + (state.meetingSaving ? 'disabled' : '') + '>' + (state.meetingSaving ? 'Saving…' : 'Save Meeting') + '</button>' +
+          '<button type="button" class="vendor-field-btn primary" data-action="meeting-save" data-customer="' + customerId + '" ' + (state.meetingSaving ? 'disabled' : '') + '>' + (state.meetingSaving ? 'Saving…' : ((state.meetingDraftAttendees.length || (state.meetingDraftAttendeeText || '').trim()) ? 'Save & Send Invite' : 'Save Meeting')) + '</button>' +
           '<button type="button" class="vendor-field-btn secondary" data-action="meeting-add-cancel" ' + (state.meetingSaving ? 'disabled' : '') + '>Cancel</button>' +
         '</div>' +
       '</div>';
@@ -7534,6 +7790,23 @@
     var cwUpdateWarn = m.cw_update && m.cw_update.status === 'error'
       ? '<div class="meeting-cw-warn" title="' + escapeHtml(m.cw_update.error || '') + '">Edit didn’t sync to ConnectWise</div>'
       : '';
+    // Meeting invites (2026-11-30): the Outlook side's own outcome, kept
+    // separate from the ConnectWise warnings above. A failed CANCEL needs
+    // different wording than a failed send -- the invitation is still live.
+    var outlookWarn = '';
+    var outlookOk = '';
+    if (m.outlook && m.outlook.status === 'error') {
+      outlookWarn = '<div class="meeting-cw-warn" title="' + escapeHtml(m.outlook.error || '') + '">' +
+        (m.cancelled_at ? 'Cancelled here, but Outlook still has it \u2014 cancel it in Outlook too'
+          : (m.outlook.has_event ? 'Last change didn\u2019t reach Outlook \u2014 Edit Meeting and save to try again'
+            : 'Didn\u2019t sync to Outlook \u2014 nothing was sent. Edit Meeting and save to try again')) + '</div>';
+    } else if (m.outlook && m.outlook.status === 'pushed') {
+      var invitedCount = (m.attendees || []).length;
+      outlookOk = '<div class="meeting-outlook-ok">\u2713 On ' + escapeHtml(m.logged_by_name) + '\u2019s Outlook calendar' +
+        (invitedCount ? ' \u00b7 invited ' + invitedCount + ' ' + (invitedCount === 1 ? 'person' : 'people') : '') + '</div>';
+    } else if (m.outlook && m.outlook.status === 'cancelled') {
+      outlookOk = '<div class="meeting-outlook-ok">Cancelled' + (m.cancelled_by_name ? ' by ' + escapeHtml(m.cancelled_by_name) : '') + ' \u00b7 attendees notified</div>';
+    }
     var editedMeta = m.edited_at
       ? ' · edited ' + escapeHtml(fmtTimestamp(m.edited_at)) + (m.edited_by_name ? ' by ' + escapeHtml(m.edited_by_name) : '')
       : '';
@@ -7541,8 +7814,8 @@
     var html = '<div class="meeting-row">' +
       '<div class="meeting-row-head" data-action="meeting-toggle" data-meeting="' + m.id + '">' +
         '<div class="meeting-row-main">' +
-          '<div class="meeting-row-subject">' + escapeHtml(m.subject) + '</div>' +
-          '<div class="meeting-row-meta">' + escapeHtml(fmtOutgrowDate(m.meeting_date)) + ' · logged by ' + escapeHtml(m.logged_by_name) +
+          '<div class="meeting-row-subject' + (m.cancelled_at ? ' cancelled' : '') + '">' + escapeHtml(m.subject) + (m.cancelled_at ? ' <span class="meeting-cancelled-badge">Cancelled</span>' : '') + '</div>' +
+          '<div class="meeting-row-meta">' + escapeHtml(meetingWhenLabel(m)) + ' · logged by ' + escapeHtml(m.logged_by_name) +
             (openTaskCount ? ' · ' + openTaskCount + ' open task' + (openTaskCount === 1 ? '' : 's') : '') +
             editedMeta +
           '</div>' +
@@ -7560,22 +7833,45 @@
         // meeting-save.
         html += '<div class="meeting-add-form">' +
           '<input type="text" id="meetingEditSubjectInput" class="meeting-form-input" placeholder="Subject" value="' + escapeHtml(state.meetingEditDraftSubject) + '" maxlength="200">' +
-          '<input type="date" id="meetingEditDateInput" class="meeting-form-input" value="' + escapeHtml(state.meetingEditDraftDate) + '">' +
-          '<textarea id="meetingEditNotesInput" class="meeting-form-textarea" placeholder="Notes from the meeting…" rows="3">' + escapeHtml(state.meetingEditDraftNotes) + '</textarea>' +
+          meetingScheduleFieldsHtml('edit', { date: state.meetingEditDraftDate, start: state.meetingEditDraftStart, end: state.meetingEditDraftEnd, attendees: state.meetingEditDraftAttendees, attendeeText: state.meetingEditDraftAttendeeText }) +
+          '<textarea id="meetingEditNotesInput" class="meeting-form-textarea" placeholder="Message to attendees / meeting notes…" rows="4">' + escapeHtml(state.meetingEditDraftNotes) + '</textarea>' +
+          (m.outlook && m.outlook.has_event ? '<div class="meeting-form-hint">Saving updates the Outlook invitation and notifies everyone invited.</div>' : '') +
           '<div class="meeting-form-actions">' +
             '<button type="button" class="vendor-field-btn primary" data-action="meeting-edit-save" data-meeting="' + m.id + '" ' + (state.meetingEditSaving ? 'disabled' : '') + '>' + (state.meetingEditSaving ? 'Saving…' : 'Save Changes') + '</button>' +
             '<button type="button" class="vendor-field-btn secondary" data-action="meeting-edit-cancel" ' + (state.meetingEditSaving ? 'disabled' : '') + '>Cancel</button>' +
           '</div>' +
         '</div>';
       } else {
+        if (m.attendees && m.attendees.length) {
+          // "Invited" only once an Outlook event really exists -- after a
+          // failed send nobody has been invited yet.
+          html += '<div class="meeting-attendees"><span class="meeting-attendees-label">' + (m.outlook && m.outlook.has_event ? 'Invited' : 'Attendees') + '</span>' +
+            attendeeChipsHtml(m.attendees.map(function (a) { return a.email; }), null) + '</div>';
+        }
         if (m.notes) {
           html += '<div class="meeting-row-notes">' + escapeHtml(m.notes).replace(/\n/g, '<br>') + '</div>';
         }
-        html += '<button type="button" class="meetings-add-btn small" data-action="meeting-edit-open" data-meeting="' + m.id + '">Edit Meeting</button>';
+        if (!m.cancelled_at) {
+          html += '<button type="button" class="meetings-add-btn small" data-action="meeting-edit-open" data-meeting="' + m.id + '">Edit Meeting</button>';
+          if (m.outlook && m.outlook.has_event) {
+            if (state.meetingCancelConfirmId === m.id) {
+              var cancelling = state.meetingCancellingId === m.id;
+              html += '<div class="meeting-cancel-confirm">' +
+                '<span>' + ((m.attendees || []).length ? 'Cancel this meeting and notify everyone invited?' : 'Cancel this meeting and remove it from your calendar?') + '</span>' +
+                '<button type="button" class="vendor-field-btn danger" data-action="meeting-cancel-confirm" data-meeting="' + m.id + '" ' + (cancelling ? 'disabled' : '') + '>' + (cancelling ? 'Cancelling…' : 'Yes, cancel meeting') + '</button>' +
+                '<button type="button" class="vendor-field-btn secondary" data-action="meeting-cancel-abort" ' + (cancelling ? 'disabled' : '') + '>Keep it</button>' +
+              '</div>';
+            } else {
+              html += '<button type="button" class="meetings-add-btn small danger" data-action="meeting-cancel-open" data-meeting="' + m.id + '">Cancel Meeting</button>';
+            }
+          }
+        }
       }
 
+      html += outlookOk;
       html += cwWarn;
       html += cwUpdateWarn;
+      html += outlookWarn;
 
       if (isEditingMeeting) {
         // No task-add form/button while editing the meeting itself --
@@ -9074,6 +9370,12 @@
         state.meetingDraftNotes = e.target.value;
       });
     }
+    // Meeting invites (2026-11-30): start/end times and the invitee boxes
+    // for both the add and edit forms.
+    wireStartEnd('add');
+    wireStartEnd('edit');
+    wireAttendeeInput('add');
+    wireAttendeeInput('edit');
 
     var taskDescriptionInput = document.getElementById('taskDescriptionInput');
     if (taskDescriptionInput) {
@@ -9704,6 +10006,7 @@
       state.openMeetingId = state.openMeetingId === mId ? null : mId;
       state.taskAddOpenForMeeting = null;
       state.meetingEditingId = null;
+      state.meetingCancelConfirmId = null;
       render();
     } else if (action === 'meeting-edit-open') {
       var editMeetingId = parseInt(el.getAttribute('data-meeting'), 10);
@@ -9713,6 +10016,11 @@
         state.meetingEditDraftSubject = meetingToEdit.subject;
         state.meetingEditDraftDate = meetingToEdit.meeting_date;
         state.meetingEditDraftNotes = meetingToEdit.notes || '';
+        state.meetingEditDraftStart = meetingToEdit.meeting_time || '';
+        state.meetingEditDraftEnd = meetingToEdit.meeting_end_time || '';
+        state.meetingEditDraftAttendees = (meetingToEdit.attendees || []).map(function (a) { return a.email; });
+        state.meetingEditDraftAttendeeText = '';
+        state.meetingCancelConfirmId = null;
         state.taskAddOpenForMeeting = null;
         state.meetingsError = null;
       }
@@ -9723,6 +10031,30 @@
       render();
     } else if (action === 'meeting-edit-save') {
       saveMeetingEdit(parseInt(el.getAttribute('data-meeting'), 10), state.selectedCustomer.customer.id);
+    } else if (action === 'meeting-attendee-add') {
+      var addWhich = el.getAttribute('data-which') === 'edit' ? 'edit' : 'add';
+      // The box's live text may not have been mirrored into state yet if
+      // the rep clicked Add without any keystroke event firing (autofill).
+      var addInput = document.getElementById(attendeeKeys(addWhich).input);
+      if (addInput) state[attendeeKeys(addWhich).text] = addInput.value;
+      state.meetingsError = null;
+      commitAttendeeText(addWhich);
+      render();
+      focusAttendeeInput(addWhich);
+    } else if (action === 'meeting-attendee-remove') {
+      var rmKeys = attendeeKeys(el.getAttribute('data-which') === 'edit' ? 'edit' : 'add');
+      var rmEmail = el.getAttribute('data-email');
+      state[rmKeys.list] = state[rmKeys.list].filter(function (e) { return e !== rmEmail; });
+      render();
+    } else if (action === 'meeting-cancel-open') {
+      state.meetingCancelConfirmId = parseInt(el.getAttribute('data-meeting'), 10);
+      state.meetingsError = null;
+      render();
+    } else if (action === 'meeting-cancel-abort') {
+      state.meetingCancelConfirmId = null;
+      render();
+    } else if (action === 'meeting-cancel-confirm') {
+      cancelMeeting(parseInt(el.getAttribute('data-meeting'), 10), state.selectedCustomer.customer.id);
     } else if (action === 'task-add-open') {
       state.taskAddOpenForMeeting = parseInt(el.getAttribute('data-meeting'), 10);
       state.taskDraftDescription = '';

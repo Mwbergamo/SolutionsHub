@@ -1454,6 +1454,46 @@ function relationships_migrate(PDO $pdo): void
     // plumbing -- the rep chose "Create a To-Do," not "Create a Meeting,"
     // and the UI never surfaces this row directly.
     relationships_add_column_if_missing($pdo, 'customers', 'email_todos_meeting_id', 'INTEGER REFERENCES customer_meetings(id)');
+
+    // Meeting invites -- added 2026-11-30, per Michael: a Hub meeting is
+    // now a real Outlook appointment (subject, body, schedule, invitees),
+    // organized by the signed-in rep and synced to THEIR calendar. See
+    // meeting-invites.php. All additive/nullable, so every existing meeting
+    // (and the Outlook add-in's Create-a-Meeting, which sends no invite)
+    // keeps working untouched.
+    //   meeting_end_time        -- end clock time "HH:MM" (meeting_time, added
+    //                              2026-11-12, is the START).
+    //   outlook_event_id        -- Graph event id on the organizer's calendar.
+    //   outlook_organizer_email -- WHOSE calendar holds it; edits/cancels go
+    //                              there even if a different rep clicks Edit.
+    //   outlook_status/error    -- 'pushed'|'error'|'skipped'|'cancelled' and
+    //                              the Graph message, same shape as cw_push_*.
+    //   cancelled_at/by         -- set by the Cancel Meeting action. A
+    //                              cancelled meeting stays visible (history)
+    //                              but no longer counts as a meeting "set"
+    //                              on the front-page weekly gauge.
+    relationships_add_column_if_missing($pdo, 'customer_meetings', 'meeting_end_time', 'TEXT');
+    relationships_add_column_if_missing($pdo, 'customer_meetings', 'outlook_event_id', 'TEXT');
+    relationships_add_column_if_missing($pdo, 'customer_meetings', 'outlook_organizer_email', 'TEXT');
+    relationships_add_column_if_missing($pdo, 'customer_meetings', 'outlook_status', 'TEXT');
+    relationships_add_column_if_missing($pdo, 'customer_meetings', 'outlook_error', 'TEXT');
+    relationships_add_column_if_missing($pdo, 'customer_meetings', 'cancelled_at', 'TEXT');
+    relationships_add_column_if_missing($pdo, 'customer_meetings', 'cancelled_by_name', 'TEXT');
+
+    // Invitees -- CodeBlue staff and outside contacts alike, free-typed by
+    // email (is_internal is derived from the @codebluetechnology.com domain
+    // at save time, purely for display grouping). Replaced wholesale on
+    // every create/edit rather than diffed.
+    $pdo->exec(<<<'SQL'
+        CREATE TABLE IF NOT EXISTS meeting_attendees (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            meeting_id INTEGER NOT NULL REFERENCES customer_meetings(id) ON DELETE CASCADE,
+            email TEXT NOT NULL,
+            name TEXT,
+            is_internal INTEGER NOT NULL DEFAULT 0
+        )
+    SQL);
+    $pdo->exec('CREATE INDEX IF NOT EXISTS idx_meeting_attendees_meeting ON meeting_attendees(meeting_id)');
 }
 
 /**
