@@ -38,7 +38,7 @@
   var searchDebounceTimer = null;
 
   var state = {
-    // 'loading' | 'signin' | 'resolving-customer' | 'pick-customer' | 'menu' | 'file-documents' | 'create-meeting' | 'create-todo' | 'outgrow' | 'done'
+    // 'loading' | 'signin' | 'resolving-customer' | 'pick-customer' | 'menu' | 'upload' | 'create-meeting' | 'create-todo' | 'outgrow' | 'done'
     stage: 'loading',
     error: null,
     busy: false,
@@ -57,8 +57,7 @@
     searchResults: [],
     searching: false,
 
-    selectedAttachmentIds: {},
-    uploadCategory: 'General',
+    up: null, // "Upload Files to ConnectWise" flow state -- see newUploadState()
 
     meetingSubject: '',
     meetingDate: '',
@@ -354,8 +353,24 @@
   // ---- Render ---------------------------------------------------------
 
   function render() {
+    // Every render() rebuilds the pane's HTML, which would otherwise drop
+    // focus out of a search box mid-typing whenever results arrive --
+    // put focus (and the caret) back on the same text field afterwards.
+    var active = document.activeElement;
+    var focusId = active && active.id && active.tagName === 'INPUT' && active.type === 'text' ? active.id : null;
+    var selStart = focusId ? active.selectionStart : null;
+    var selEnd = focusId ? active.selectionEnd : null;
+
     root.innerHTML = topHtml() + bodyHtml();
     bindEvents();
+
+    if (focusId) {
+      var el = document.getElementById(focusId);
+      if (el) {
+        el.focus();
+        try { el.setSelectionRange(selStart, selEnd); } catch (e) { /* ignore */ }
+      }
+    }
   }
 
   function topHtml() {
@@ -399,11 +414,11 @@
       case 'resolving-customer': return emailContextHtml() + '<div class="loading">Matching this email to a customer…</div>';
       case 'pick-customer': return emailContextHtml() + errorHtml + pickCustomerHtml();
       case 'menu': return emailContextHtml() + customerPillHtml() + errorHtml + menuHtml();
-      case 'file-documents': return emailContextHtml() + customerPillHtml() + errorHtml + fileDocumentsHtml();
+      case 'upload': return emailContextHtml() + errorHtml + uploadHtml();
       case 'create-meeting': return emailContextHtml() + customerPillHtml() + errorHtml + createMeetingHtml();
       case 'create-todo': return emailContextHtml() + customerPillHtml() + errorHtml + createTodoHtml();
       case 'outgrow': return emailContextHtml() + outgrowHtml();
-      case 'done': return emailContextHtml() + customerPillHtml() + errorHtml + doneHtml();
+      case 'done': return emailContextHtml() + (state.doneResult && state.doneResult.kind === 'upload' ? '' : customerPillHtml()) + errorHtml + doneHtml();
       default: return '';
     }
   }
@@ -449,12 +464,13 @@
   }
 
   function menuHtml() {
-    var hasAttachments = state.email.attachments.length > 0;
+    var n = state.email.attachments.length;
     return (
       '<div class="menu-list">' +
-        '<button class="menu-item" data-action="goto-file-documents" type="button" ' + (hasAttachments ? '' : 'disabled') + '>' +
-          '<div class="menu-item-title">File as Document(s)</div>' +
-          '<div class="menu-item-sub">' + (hasAttachments ? state.email.attachments.length + ' attachment' + (state.email.attachments.length === 1 ? '' : 's') + ' on this email' : 'No attachments on this email') + '</div>' +
+        '<button class="menu-item" data-action="goto-upload" type="button">' +
+          '<div class="menu-item-title">Upload Files to ConnectWise</div>' +
+          '<div class="menu-item-sub">Attach files to a company, service ticket or project' +
+            (n ? ' — ' + n + ' attachment' + (n === 1 ? '' : 's') + ' on this email' : '') + '</div>' +
         '</button>' +
         '<button class="menu-item" data-action="goto-create-meeting" type="button">' +
           '<div class="menu-item-title">Create a Meeting</div>' +
@@ -468,35 +484,186 @@
     );
   }
 
-  function fileDocumentsHtml() {
-    var catOptions = DOCUMENT_CATEGORIES.map(function (c) {
-      return '<option value="' + esc(c) + '"' + (c === state.uploadCategory ? ' selected' : '') + '>' + esc(c) + '</option>';
-    }).join('');
-    var rows = state.email.attachments.map(function (a) {
-      var checked = state.selectedAttachmentIds[a.id] ? ' checked' : '';
-      return (
-        '<div class="attachment-row">' +
-          '<input type="checkbox" data-attachment-id="' + esc(a.id) + '"' + checked + '>' +
-          '<div><div class="attachment-name">' + esc(a.name) + '</div><div class="attachment-size">' + fmtBytes(a.size) + '</div></div>' +
-        '</div>'
-      );
-    }).join('');
-    var anySelected = Object.keys(state.selectedAttachmentIds).some(function (k) { return state.selectedAttachmentIds[k]; });
-    return (
-      '<div class="card">' +
-        '<h2 class="card-title">File as Document(s)</h2>' +
-        '<div>' + rows + '</div>' +
-        '<label class="field-label">Category</label>' +
-        '<select id="upload-category">' + catOptions + '</select>' +
-        '<button class="btn btn-primary" data-action="submit-file-documents" type="button" ' + (anySelected && !state.busy ? '' : 'disabled') + '>' +
-          (state.busy ? 'Uploading…' : 'File Selected') +
-        '</button>' +
-        '<button class="btn btn-secondary" data-action="back-to-menu" type="button">Back</button>' +
-      '</div>'
-    );
+  // ---- Upload Files to ConnectWise (added 2026-12-03) -------------------
+  //
+  // 1. Upload to: Company | Service Ticket | Project
+  // 2. Customer: type a name (Company lists ACTIVE companies only);
+  //    starts on the customer matched from the sender, if any.
+  // 3. Ticket/Project only: pick one of that customer's OPEN service
+  //    tickets / open projects (live from ConnectWise).
+  // 4. Files: this email's attachments and/or files from the computer.
+  // The server attaches each file to that ConnectWise record
+  // (outlook-addin.php ?action=upload_to_cw).
+
+  var UP_DEPTS = [
+    { key: 'company', label: 'Company', plural: 'active companies' },
+    { key: 'ticket', label: 'Service Ticket', plural: 'open service tickets' },
+    { key: 'project', label: 'Project', plural: 'open projects' },
+  ];
+  var UP_MAX_BYTES = 100 * 1024 * 1024; // documents-core.php's per-file cap
+  var upSearchTimer = null;
+  var upSearchSeq = 0;
+  var upItemsSeq = 0;
+
+  function upDeptInfo(key) {
+    for (var i = 0; i < UP_DEPTS.length; i++) {
+      if (UP_DEPTS[i].key === key) return UP_DEPTS[i];
+    }
+    return null;
+  }
+
+  function newUploadState() {
+    return {
+      dept: null,
+      query: '',
+      results: [],
+      searching: false,
+      company: state.customer ? { id: state.customer.id, name: state.customer.name } : null,
+      items: [],
+      itemsLoading: false,
+      itemsError: null,
+      itemFilter: '',
+      item: null,
+      selectedAttachmentIds: {},
+      localFiles: [],
+      category: 'General',
+    };
+  }
+
+  function upTargetShort() {
+    var up = state.up;
+    if (up.dept === 'company') return up.company ? up.company.name : 'company';
+    if (!up.item) return '';
+    return (up.dept === 'ticket' ? 'Ticket #' : 'Project #') + up.item.id;
+  }
+
+  function upSelectedCount() {
+    var up = state.up;
+    var n = up.localFiles.length;
+    Object.keys(up.selectedAttachmentIds).forEach(function (k) { if (up.selectedAttachmentIds[k]) n++; });
+    return n;
+  }
+
+  function uploadHtml() {
+    var up = state.up;
+    var back = '<button class="btn btn-secondary" data-action="back-to-menu" type="button">Back</button>';
+    var html = '<div class="card"><h2 class="card-title">Upload Files to ConnectWise</h2>';
+
+    html += '<label class="field-label">1. Upload to</label><div class="seg-row">' +
+      UP_DEPTS.map(function (d) {
+        return '<button type="button" class="seg-btn' + (up.dept === d.key ? ' active' : '') + '" data-action="up-dept" data-dept="' + d.key + '">' + esc(d.label) + '</button>';
+      }).join('') + '</div>';
+
+    if (!up.dept) {
+      html += '<div class="hint">Choose where the files go: the customer’s ConnectWise company, one of their open service tickets, or one of their open projects.</div>';
+      return html + back + '</div>';
+    }
+
+    html += '<label class="field-label">2. Customer</label>';
+    if (up.company) {
+      html += '<div class="picked-row"><span class="picked-name">' + esc(up.company.name) + '</span>' +
+        '<button class="btn-link" data-action="up-change-company" type="button">Change</button></div>';
+    } else {
+      html += '<input type="text" id="up-search-input" autocomplete="off" placeholder="Type a customer’s name…" value="' + esc(up.query) + '">';
+      if (up.searching) {
+        html += '<div class="hint">Searching…</div>';
+      } else if (up.results.length) {
+        html += '<div class="search-results">' + up.results.map(function (c) {
+          return '<div class="search-result" data-action="up-pick-company" data-id="' + c.id + '" data-name="' + esc(c.name) + '">' + esc(c.name) + '</div>';
+        }).join('') + '</div>';
+      } else if (up.query.trim().length >= 2) {
+        html += '<div class="hint">No matching ' + (up.dept === 'company' ? 'active companies' : 'customers') + '.</div>';
+      } else if (up.dept === 'company') {
+        html += '<div class="hint">Only active companies are listed.</div>';
+      }
+    }
+
+    if (up.company && up.dept !== 'company') {
+      html += '<label class="field-label">3. ' + (up.dept === 'ticket' ? 'Open service ticket' : 'Open project') + '</label>' + upItemsHtml();
+    }
+
+    if (up.company && (up.dept === 'company' || up.item)) {
+      html += upFilesHtml();
+    }
+
+    return html + back + '</div>';
+  }
+
+  function upItemsHtml() {
+    var up = state.up;
+    var info = upDeptInfo(up.dept);
+    if (up.itemsLoading) return '<div class="hint">Loading ' + info.plural + ' from ConnectWise…</div>';
+    if (up.itemsError) {
+      return '<div class="error-banner">' + esc(up.itemsError) + '</div>' +
+        '<button class="btn-link" data-action="up-reload-items" type="button">Try again</button>';
+    }
+    if (!up.items.length) return '<div class="hint">' + esc(up.company.name) + ' has no ' + info.plural + '.</div>';
+    if (up.item) {
+      return '<div class="picked-row"><span class="picked-name">#' + up.item.id + ' — ' + esc(up.item.title || '(no title)') + '</span>' +
+        '<button class="btn-link" data-action="up-change-item" type="button">Change</button></div>';
+    }
+    var f = up.itemFilter.trim().toLowerCase();
+    var list = up.items.filter(function (i) {
+      return !f || ('#' + i.id + ' ' + i.title + ' ' + i.status + ' ' + i.board).toLowerCase().indexOf(f) !== -1;
+    });
+    var html = up.items.length > 6
+      ? '<input type="text" id="up-item-filter" autocomplete="off" placeholder="Filter by number or title…" value="' + esc(up.itemFilter) + '">'
+      : '';
+    html += '<div class="search-results pick-list">' + (list.length ? list.map(function (i) {
+      var sub = [i.status, i.board, i.date].filter(Boolean).join(' · ');
+      return '<div class="pick-row" data-action="up-pick-item" data-id="' + i.id + '">' +
+        '<div class="pick-row-title">#' + i.id + ' — ' + esc(i.title || '(no title)') + '</div>' +
+        (sub ? '<div class="pick-row-sub">' + esc(sub) + '</div>' : '') +
+      '</div>';
+    }).join('') : '<div class="hint">No matches.</div>') + '</div>';
+    html += '<div class="hint">' + up.items.length + ' ' + info.plural + '.</div>';
+    return html;
+  }
+
+  function upFilesHtml() {
+    var up = state.up;
+    var atts = state.email.attachments;
+    var html = '<label class="field-label">' + (up.dept === 'company' ? '3' : '4') + '. Files</label>';
+    if (atts.length) {
+      html += '<div class="sub-label">From this email</div>' + atts.map(function (a) {
+        var checked = up.selectedAttachmentIds[a.id] ? ' checked' : '';
+        return (
+          '<label class="attachment-row">' +
+            '<input type="checkbox" data-up-attachment-id="' + esc(a.id) + '"' + checked + '>' +
+            '<div><div class="attachment-name">' + esc(a.name) + '</div><div class="attachment-size">' + fmtBytes(a.size) + '</div></div>' +
+          '</label>'
+        );
+      }).join('');
+    }
+    if (up.localFiles.length) {
+      html += '<div class="sub-label">From your computer</div>' + up.localFiles.map(function (f, idx) {
+        return (
+          '<div class="attachment-row">' +
+            '<button type="button" class="remove-file" data-action="up-remove-local" data-index="' + idx + '" title="Remove">×</button>' +
+            '<div><div class="attachment-name">' + esc(f.name) + '</div><div class="attachment-size">' + fmtBytes(f.size) + '</div></div>' +
+          '</div>'
+        );
+      }).join('');
+    }
+    html += '<label class="btn btn-secondary file-pick">+ Add files from your computer<input type="file" id="up-file-input" multiple></label>';
+
+    if (up.dept === 'company') {
+      html += '<label class="field-label">Category</label><select id="up-category">' + DOCUMENT_CATEGORIES.map(function (c) {
+        return '<option value="' + esc(c) + '"' + (c === up.category ? ' selected' : '') + '>' + esc(c) + '</option>';
+      }).join('') + '</select>' +
+      '<div class="hint">Also filed in the customer’s Documents in Relationships.</div>';
+    }
+
+    var count = upSelectedCount();
+    var label = state.busy
+      ? 'Uploading…'
+      : (count ? 'Upload ' + count + ' file' + (count === 1 ? '' : 's') + ' to ' + upTargetShort() : 'Choose at least one file');
+    html += '<button class="btn btn-primary" data-action="up-submit" type="button" ' + (count && !state.busy ? '' : 'disabled') + '>' + esc(label) + '</button>';
+    return html;
   }
 
   function createMeetingHtml() {
+
     return (
       '<div class="card">' +
         '<h2 class="card-title">Create a Meeting</h2>' +
@@ -555,24 +722,35 @@
     if (!r) return '';
     var chips = '';
     var heading = '';
+    var extra = '';
+    var failed = false;
     if (r.kind === 'meeting') {
       heading = 'Meeting created.';
       chips = cwChipHtml('ConnectWise', r.payload.meeting.cw_push);
     } else if (r.kind === 'todo') {
       heading = 'To-do created.';
       chips = cwChipHtml('ConnectWise', r.payload.task.cw_push) + cwChipHtml('Email', r.payload.task.email);
-    } else if (r.kind === 'documents') {
-      heading = r.payload.documents.length + ' document' + (r.payload.documents.length === 1 ? '' : 's') + ' filed.';
-      chips = r.payload.documents.map(function (d) { return cwChipHtml(d.original_filename, d.cw_push); }).join('');
+    } else if (r.kind === 'upload') {
+      var p = r.payload;
+      var where = p.target.dept === 'company' ? r.companyName + '’s ConnectWise company' : p.target.label + ' (' + r.companyName + ')';
+      failed = p.failed > 0;
+      heading = p.uploaded + ' of ' + p.files.length + ' file' + (p.files.length === 1 ? '' : 's') + ' attached to ' + where + '.';
+      chips = p.files.map(function (f) { return cwChipHtml(f.name, { status: f.status }); }).join('');
+      extra = p.files.filter(function (f) { return f.error; }).map(function (f) {
+        return '<div class="hint">' + esc(f.name) + ': ' + esc(f.error) + '</div>';
+      }).join('') +
+      '<button class="btn btn-secondary" data-action="up-again" type="button" style="margin-top:14px;">Upload more to the same place</button>';
     }
     return (
-      '<div class="success-banner">' + esc(heading) + '</div>' +
+      '<div class="' + (failed ? 'error-banner' : 'success-banner') + '">' + esc(heading) + '</div>' +
       (chips ? '<div class="cw-status-row">' + chips + '</div>' : '') +
+      extra +
       '<button class="btn btn-primary" data-action="back-to-menu" type="button" style="margin-top:14px;">Back to menu</button>'
     );
   }
 
   function outgrowHtml() {
+
     var o = state.outgrowResult;
     var html = '<div class="card">' +
       '<h2 class="card-title">OutGrow!</h2>' +
@@ -670,9 +848,112 @@
 
   // ---- Submit handlers --------------------------------------------------
 
-  function submitFileDocuments() {
-    var ids = Object.keys(state.selectedAttachmentIds).filter(function (k) { return state.selectedAttachmentIds[k]; });
-    if (!ids.length) return;
+  // ---- Upload Files to ConnectWise: actions -----------------------------
+
+  function gotoUpload() {
+    state.up = newUploadState();
+    state.stage = 'upload';
+    state.error = null;
+    render();
+  }
+
+  function upSetDept(key) {
+    var up = state.up;
+    if (up.dept === key) return;
+    up.dept = key;
+    up.item = null;
+    up.items = [];
+    up.itemsError = null;
+    up.itemFilter = '';
+    state.error = null;
+    if (up.company) {
+      if (key !== 'company') { upLoadItems(); return; }
+    } else if (up.query.trim().length >= 2) {
+      upRunSearch(up.query); // re-run: Company lists active companies only
+    }
+    render();
+  }
+
+  function upRunSearch(q) {
+    var up = state.up;
+    up.query = q;
+    if (upSearchTimer) clearTimeout(upSearchTimer);
+    if (q.trim().length < 2) {
+      upSearchSeq++;
+      up.results = [];
+      up.searching = false;
+      render();
+      return;
+    }
+    upSearchTimer = setTimeout(function () {
+      var seq = ++upSearchSeq;
+      up.searching = true;
+      render();
+      apiGet('upload_search', { q: q, dept: up.dept || 'company' }).then(function (r) {
+        if (seq !== upSearchSeq || state.up !== up) return;
+        up.searching = false;
+        up.results = (r.data && r.data.ok) ? r.data.customers : [];
+        render();
+      }).catch(function () {
+        if (seq !== upSearchSeq || state.up !== up) return;
+        up.searching = false;
+        up.results = [];
+        state.error = 'Could not search customers. Please try again.';
+        render();
+      });
+    }, 300);
+  }
+
+  function upPickCompany(company) {
+    var up = state.up;
+    up.company = company;
+    up.query = '';
+    up.results = [];
+    up.item = null;
+    state.error = null;
+    if (up.dept !== 'company') { upLoadItems(); return; }
+    render();
+  }
+
+  function upLoadItems() {
+    var up = state.up;
+    var seq = ++upItemsSeq;
+    up.itemsLoading = true;
+    up.itemsError = null;
+    up.items = [];
+    up.item = null;
+    up.itemFilter = '';
+    render();
+    apiGet('open_items', { customer_id: up.company.id, dept: up.dept }).then(function (r) {
+      if (seq !== upItemsSeq || state.up !== up) return;
+      up.itemsLoading = false;
+      if (r.data && r.data.ok) {
+        up.items = r.data.items || [];
+      } else {
+        up.itemsError = (r.data && r.data.error) || 'Could not load from ConnectWise.';
+      }
+      render();
+    }).catch(function () {
+      if (seq !== upItemsSeq || state.up !== up) return;
+      up.itemsLoading = false;
+      up.itemsError = 'Could not reach Relationships. Please try again.';
+      render();
+    });
+  }
+
+  function upSubmit() {
+    var up = state.up;
+    var ids = Object.keys(up.selectedAttachmentIds).filter(function (k) { return up.selectedAttachmentIds[k]; });
+    if (!ids.length && !up.localFiles.length) return;
+
+    var tooBig = up.localFiles.filter(function (f) { return f.size > UP_MAX_BYTES; })
+      .concat(state.email.attachments.filter(function (a) { return up.selectedAttachmentIds[a.id] && a.size > UP_MAX_BYTES; }));
+    if (tooBig.length) {
+      state.error = '"' + tooBig[0].name + '" is larger than the 100 MB limit.';
+      render();
+      return;
+    }
+
     state.busy = true;
     state.error = null;
     render();
@@ -683,33 +964,48 @@
     Promise.all(ids.map(function (id) {
       var meta = attachmentsById[id];
       return getAttachmentContent(id).then(function (base64) {
-        return { meta: meta, blob: base64ToBlob(base64, meta.contentType) };
+        return { name: meta.name, blob: base64ToBlob(base64, meta.contentType) };
       });
     })).then(function (parts) {
       var formData = new FormData();
-      formData.append('customer_id', String(state.customer.id));
-      formData.append('category', state.uploadCategory);
-      parts.forEach(function (p) {
-        formData.append('files[]', p.blob, p.meta.name);
-      });
-      return apiPostForm('file_documents', formData);
+      formData.append('customer_id', String(up.company.id));
+      formData.append('dept', up.dept);
+      if (up.item) formData.append('record_id', String(up.item.id));
+      formData.append('category', up.category);
+      formData.append('email_subject', ids.length ? (state.email.subject || '') : '');
+      parts.forEach(function (p) { formData.append('files[]', p.blob, p.name); });
+      up.localFiles.forEach(function (f) { formData.append('files[]', f, f.name); });
+      return apiPostForm('upload_to_cw', formData);
     }).then(function (r) {
       state.busy = false;
       if (r.data && r.data.ok) {
-        state.doneResult = { kind: 'documents', payload: r.data };
+        state.doneResult = { kind: 'upload', payload: r.data, companyName: up.company.name };
         state.stage = 'done';
       } else {
-        state.error = (r.data && r.data.error) || 'Could not file those documents.';
+        state.error = (r.data && r.data.error) || 'Could not upload those files.';
       }
       render();
     }).catch(function (e) {
       state.busy = false;
-      state.error = e.message || 'Could not read one of the attachments.';
+      state.error = (e instanceof SyntaxError)
+        ? 'The upload didn’t go through. If the files are large, try fewer at a time.'
+        : (e.message || 'Could not upload those files.');
       render();
     });
   }
 
+  function upAgain() {
+    // Same department/customer/item, fresh file picks.
+    state.up.selectedAttachmentIds = {};
+    state.up.localFiles = [];
+    state.doneResult = null;
+    state.error = null;
+    state.stage = 'upload';
+    render();
+  }
+
   function submitCreateMeeting() {
+
     var subject = (document.getElementById('meeting-subject') || {}).value || '';
     var date = (document.getElementById('meeting-date') || {}).value || '';
     var time = (document.getElementById('meeting-time') || {}).value || '';
@@ -801,16 +1097,30 @@
       searchInput.addEventListener('input', function () { runSearch(searchInput.value); });
     }
 
-    root.querySelectorAll('[data-attachment-id]').forEach(function (el) {
+    var upSearch = document.getElementById('up-search-input');
+    if (upSearch) {
+      upSearch.addEventListener('input', function () { upRunSearch(upSearch.value); });
+    }
+    var upFilter = document.getElementById('up-item-filter');
+    if (upFilter) {
+      upFilter.addEventListener('input', function () { state.up.itemFilter = upFilter.value; render(); });
+    }
+    root.querySelectorAll('[data-up-attachment-id]').forEach(function (el) {
       el.addEventListener('change', function () {
-        state.selectedAttachmentIds[el.getAttribute('data-attachment-id')] = el.checked;
+        state.up.selectedAttachmentIds[el.getAttribute('data-up-attachment-id')] = el.checked;
         render();
       });
     });
-
-    var categorySelect = document.getElementById('upload-category');
-    if (categorySelect) {
-      categorySelect.addEventListener('change', function () { state.uploadCategory = categorySelect.value; });
+    var upFile = document.getElementById('up-file-input');
+    if (upFile) {
+      upFile.addEventListener('change', function () {
+        Array.prototype.forEach.call(upFile.files || [], function (f) { state.up.localFiles.push(f); });
+        render();
+      });
+    }
+    var upCategory = document.getElementById('up-category');
+    if (upCategory) {
+      upCategory.addEventListener('change', function () { state.up.category = upCategory.value; });
     }
 
     root.querySelectorAll('[data-action]').forEach(function (el) {
@@ -821,7 +1131,20 @@
         else if (action === 'change-customer') { state.customer = null; state.stage = 'pick-customer'; state.searchResults = []; render(); }
         else if (action === 'pick-customer') { pickCustomer({ id: Number(el.getAttribute('data-id')), name: el.getAttribute('data-name') }); }
         else if (action === 'back-to-menu') { state.stage = 'menu'; state.error = null; state.doneResult = null; render(); }
-        else if (action === 'goto-file-documents') { state.selectedAttachmentIds = {}; state.stage = 'file-documents'; render(); }
+        else if (action === 'goto-upload') { gotoUpload(); }
+        else if (action === 'up-dept') { upSetDept(el.getAttribute('data-dept')); }
+        else if (action === 'up-pick-company') { upPickCompany({ id: Number(el.getAttribute('data-id')), name: el.getAttribute('data-name') }); }
+        else if (action === 'up-change-company') { state.up.company = null; state.up.item = null; state.up.items = []; state.up.itemsError = null; render(); }
+        else if (action === 'up-pick-item') {
+          var pickedId = Number(el.getAttribute('data-id'));
+          state.up.item = state.up.items.filter(function (i) { return i.id === pickedId; })[0] || null;
+          render();
+        }
+        else if (action === 'up-change-item') { state.up.item = null; state.up.itemFilter = ''; render(); }
+        else if (action === 'up-reload-items') { upLoadItems(); }
+        else if (action === 'up-remove-local') { state.up.localFiles.splice(Number(el.getAttribute('data-index')), 1); render(); }
+        else if (action === 'up-submit') { upSubmit(); }
+        else if (action === 'up-again') { upAgain(); }
         else if (action === 'goto-create-meeting') { state.meetingDate = todayYmd(); state.meetingTime = ''; state.meetingNotes = ''; state.stage = 'create-meeting'; render(); }
         else if (action === 'goto-create-todo') { state.todoDescription = ''; state.todoDueDate = ''; state.stage = 'create-todo'; render(); }
         else if (action === 'insert-email-text') {
@@ -830,7 +1153,6 @@
             if (ta) { ta.value = bodyText; state.meetingNotes = bodyText; }
           });
         }
-        else if (action === 'submit-file-documents') { submitFileDocuments(); }
         else if (action === 'submit-create-meeting') { submitCreateMeeting(); }
         else if (action === 'submit-create-todo') { submitCreateTodo(); }
         else if (action === 'goto-outgrow') { gotoOutgrow(); }

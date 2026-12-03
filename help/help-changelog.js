@@ -3,6 +3,7 @@
  * Fields: date (YYYY-MM-DD), title, text (1-2 sentences), articles [article ids to link].
  */
 window.HELP_CHANGELOG = [
+  { date: '2026-12-03', title: 'Outlook add-in: upload files to a ticket, project or company', text: 'Upload Files to ConnectWise replaces File as Document(s): pick Company, Service Ticket or Project, type the customer’s name, choose one of their open tickets or projects, and the email’s attachments (or files from your computer) are attached to that ConnectWise record.', articles: ['rel-outlook-addin'] },
   { date: '2026-11-30', title: 'Meetings now send Outlook invitations', text: 'Log a Meeting now has a start and end time and an attendee box: add CodeBlue or outside email addresses and Save & Send Invite sends an Outlook invitation from you and puts the meeting on your calendar. Editing updates the invitation, and a new Cancel Meeting button cancels it.', articles: ['rel-meetings'] },
   { date: '2026-11-30', title: 'Meetings Set This Week gauge', text: 'A front-page Relationships gauge shows one number: how many meetings were set (created) this week, Sunday to Saturday, excluding cancelled ones.', articles: ['rel-front-tiles', 'rel-meetings'] },
   { date: '2026-11-12', title: 'Marketing document hub launched', text: 'A filing cabinet by service pillar for marketing collateral: upload, download, search and sort documents, send one to a company contact by email, and see what has already been sent to each company.', articles: ['mkt-filing-cabinet', 'mkt-send-email', 'mkt-send-history'] },

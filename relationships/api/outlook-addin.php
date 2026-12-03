@@ -86,6 +86,30 @@ declare(strict_types=1);
  *   -> { ok: true, documents: [ {...}, ... ] } (same row shape as
  *      documents.php's own upload)
  *
+ * GET  ?action=upload_search&q=some+text&dept=company|ticket|project
+ *   "Upload Files to ConnectWise" (added 2026-12-03 per Michael) customer
+ *   picker: name search over real ConnectWise companies only (never demo
+ *   rows or the 'excluded' bucket); dept=company narrows it to ACTIVE
+ *   companies. Same territory scoping. Up to 25 results.
+ *   -> { ok: true, customers: [ { id, name, bucket }, ... ] }
+ *
+ * GET  ?action=open_items&customer_id=N&dept=ticket|project
+ *   That customer's OPEN service tickets (closedFlag=false) or open
+ *   projects (closed statuses dropped), read live from ConnectWise.
+ *   -> { ok: true, items: [ { id, title, status, board, date }, ... ] }
+ *
+ * POST ?action=upload_to_cw
+ *   multipart/form-data: customer_id, dept, record_id (ticket/project id),
+ *   category? (company only), email_subject?, files[]
+ *   Attaches every file to the ConnectWise Company / Ticket / Project
+ *   (POST /system/documents). Ticket/project ownership is re-checked
+ *   against ConnectWise server-side. Company uploads go through the normal
+ *   Documents pipeline (so they also appear in Relationships' Documents
+ *   card); ticket/project uploads go straight to ConnectWise. All files
+ *   are validated before any is sent.
+ *   -> { ok: true, target: { dept, label }, files: [ { name, status:
+ *        'uploaded'|'failed', error } ], uploaded: N, failed: N }
+ *
  * POST ?action=outgrow
  *   { email_body_text }
  *   "OutGrow!" (added 2026-11-13 per Michael) -- reads the OPEN EMAIL'S
@@ -184,6 +208,194 @@ function relationships_outlook_addin_file_email_snapshot(
     return $doc['id'];
 }
 
+// ---- "Upload Files to ConnectWise" (added 2026-12-03 per Michael) -------
+//
+// Rep types a customer's name, picks a department -- Company, Service
+// Ticket or Project -- then (for Ticket/Project) one of that company's
+// OPEN tickets/projects, and the picked files (email attachments and/or
+// files from their computer) are attached to that ConnectWise record via
+// POST /system/documents (relationships_cw_upload_document(), the same
+// call Documents already uses for Company attachments -- only the
+// recordType/recordId differ).
+
+function relationships_outlook_addin_upload_depts(): array
+{
+    // dept key => ConnectWise /system/documents recordType
+    return ['company' => 'Company', 'ticket' => 'Ticket', 'project' => 'Project'];
+}
+
+function relationships_outlook_addin_require_dept(string $dept): string
+{
+    if (!isset(relationships_outlook_addin_upload_depts()[$dept])) {
+        relationships_respond(400, ['ok' => false, 'error' => 'Choose Company, Service Ticket or Project.']);
+    }
+    return $dept;
+}
+
+/**
+ * The customer's ConnectWise Company id (as an int, so it's always safe to
+ * drop straight into a "conditions" string), after the usual territory
+ * scope check. Responds 422 if this customer isn't a real ConnectWise
+ * company (demo row, or never synced).
+ */
+function relationships_outlook_addin_cw_company_id(PDO $pdo, ?array $allowedTerritories, int $customerId): int
+{
+    if ($customerId <= 0) {
+        relationships_respond(400, ['ok' => false, 'error' => 'Missing/invalid customer_id.']);
+    }
+    relationships_documents_require_customer_in_scope($pdo, $allowedTerritories, $customerId);
+    $stmt = $pdo->prepare('SELECT connectwise_id, is_mock FROM customers WHERE id = :id');
+    $stmt->execute([':id' => $customerId]);
+    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+    $cwId = $row !== false ? (int) trim((string) ($row['connectwise_id'] ?? '')) : 0;
+    if ($row === false || (int) ($row['is_mock'] ?? 0) === 1 || $cwId <= 0) {
+        relationships_respond(422, ['ok' => false, 'error' => 'This customer has no ConnectWise company to attach to.']);
+    }
+    return $cwId;
+}
+
+/**
+ * id => closedFlag for every ConnectWise project status. Same approach
+ * (and same fail-open fallback) as relationships_projects_status_closed_map()
+ * in projects.php -- duplicated rather than required because projects.php
+ * runs its own top-level login/dispatch code.
+ */
+function relationships_outlook_addin_project_status_closed_map(): array
+{
+    try {
+        $statuses = relationships_cw_request('/project/statuses', ['pageSize' => '200']);
+    } catch (Throwable $e) {
+        return [];
+    }
+    $out = [];
+    foreach ($statuses as $s) {
+        if (isset($s['id'])) {
+            $out[(int) $s['id']] = !empty($s['closedFlag']);
+        }
+    }
+    return $out;
+}
+
+/** Open service tickets for one ConnectWise company, newest first. */
+function relationships_outlook_addin_open_tickets(int $cwCompanyId): array
+{
+    $rows = relationships_cw_list(
+        '/service/tickets',
+        "company/id=$cwCompanyId and closedFlag=false",
+        ['id', 'summary', 'status', 'board', 'dateEntered', '_info'],
+        200
+    );
+    $items = array_map(static function (array $t): array {
+        $date = $t['dateEntered'] ?? ($t['_info']['dateEntered'] ?? null);
+        return [
+            'id' => (int) ($t['id'] ?? 0),
+            'title' => (string) ($t['summary'] ?? ''),
+            'status' => is_array($t['status'] ?? null) ? (string) ($t['status']['name'] ?? '') : '',
+            'board' => is_array($t['board'] ?? null) ? (string) ($t['board']['name'] ?? '') : '',
+            'date' => $date !== null ? substr((string) $date, 0, 10) : null,
+        ];
+    }, $rows);
+    $items = array_values(array_filter($items, static fn (array $i): bool => $i['id'] > 0));
+    usort($items, static fn (array $a, array $b): int => $b['id'] <=> $a['id']);
+    return $items;
+}
+
+/** Open (not-closed) projects for one ConnectWise company, newest first. */
+function relationships_outlook_addin_open_projects(int $cwCompanyId): array
+{
+    $rows = relationships_cw_list(
+        '/project/projects',
+        "company/id=$cwCompanyId",
+        ['id', 'name', 'status', 'board', 'closedFlag', 'estimatedStart'],
+        200
+    );
+    $closedByStatus = null; // only fetched if some project lacks its own closedFlag
+    $items = [];
+    foreach ($rows as $p) {
+        $id = (int) ($p['id'] ?? 0);
+        if ($id <= 0) {
+            continue;
+        }
+        $statusName = is_array($p['status'] ?? null) ? (string) ($p['status']['name'] ?? '') : '';
+        if (array_key_exists('closedFlag', $p)) {
+            $isClosed = !empty($p['closedFlag']);
+        } else {
+            if ($closedByStatus === null) {
+                $closedByStatus = relationships_outlook_addin_project_status_closed_map();
+            }
+            $statusId = isset($p['status']['id']) ? (int) $p['status']['id'] : null;
+            $isClosed = $statusId !== null && isset($closedByStatus[$statusId])
+                ? $closedByStatus[$statusId]
+                : (stripos($statusName, 'closed') !== false);
+        }
+        if ($isClosed) {
+            continue;
+        }
+        $items[] = [
+            'id' => $id,
+            'title' => (string) ($p['name'] ?? ''),
+            'status' => $statusName,
+            'board' => is_array($p['board'] ?? null) ? (string) ($p['board']['name'] ?? '') : '',
+            'date' => isset($p['estimatedStart']) ? substr((string) $p['estimatedStart'], 0, 10) : null,
+        ];
+    }
+    usort($items, static fn (array $a, array $b): int => $b['id'] <=> $a['id']);
+    return $items;
+}
+
+/**
+ * Re-reads the picked ticket/project from ConnectWise and confirms it
+ * really belongs to $cwCompanyId -- never trust the record id the task
+ * pane sent, or a rep could attach files to another territory's ticket
+ * just by changing a number. Returns a display label for it.
+ */
+function relationships_outlook_addin_verify_record(string $dept, int $recordId, int $cwCompanyId): string
+{
+    if ($recordId <= 0) {
+        relationships_respond(400, ['ok' => false, 'error' => 'Choose a ' . ($dept === 'ticket' ? 'service ticket' : 'project') . ' first.']);
+    }
+    $path = $dept === 'ticket' ? "/service/tickets/$recordId" : "/project/projects/$recordId";
+    try {
+        $rec = relationships_cw_request($path, ['fields' => $dept === 'ticket' ? 'id,summary,company' : 'id,name,company']);
+    } catch (Throwable $e) {
+        relationships_respond(404, ['ok' => false, 'error' => 'Could not find that ' . ($dept === 'ticket' ? 'ticket' : 'project') . ' in ConnectWise.']);
+    }
+    if ((int) ($rec['company']['id'] ?? 0) !== $cwCompanyId) {
+        relationships_respond(403, ['ok' => false, 'error' => 'That ' . ($dept === 'ticket' ? 'ticket' : 'project') . ' doesn\'t belong to this customer.']);
+    }
+    $name = (string) ($dept === 'ticket' ? ($rec['summary'] ?? '') : ($rec['name'] ?? ''));
+    return ($dept === 'ticket' ? 'Ticket #' : 'Project #') . $recordId . ($name !== '' ? ' — ' . $name : '');
+}
+
+/**
+ * Validates EVERY file in $_FILES['files'] (extension/size/magic-byte,
+ * documents-core.php's rules) before any of them is saved/sent, so a bad
+ * file later in the batch can't leave earlier ones already attached while
+ * the request still errors out. Returns [ [name, tmp, size, ext], ... ].
+ */
+function relationships_outlook_addin_validated_uploads(): array
+{
+    $files = $_FILES['files'] ?? null;
+    if (!is_array($files) || !isset($files['name']) || !is_array($files['name']) || count($files['name']) === 0) {
+        relationships_respond(400, ['ok' => false, 'error' => 'No files received.']);
+    }
+    $out = [];
+    $count = count($files['name']);
+    for ($i = 0; $i < $count; $i++) {
+        $name = trim(basename(str_replace('\\', '/', (string) $files['name'][$i])));
+        $err = (int) $files['error'][$i];
+        if ($err === UPLOAD_ERR_INI_SIZE || $err === UPLOAD_ERR_FORM_SIZE) {
+            relationships_respond(400, ['ok' => false, 'error' => '"' . $name . '" is too large for the server to accept.']);
+        }
+        if ($err !== UPLOAD_ERR_OK) {
+            relationships_respond(400, ['ok' => false, 'error' => 'Upload failed for "' . $name . '" (error code ' . $err . ').']);
+        }
+        $ext = relationships_document_validate_file($name, (int) $files['size'][$i], (string) $files['tmp_name'][$i]);
+        $out[] = ['name' => $name, 'tmp' => (string) $files['tmp_name'][$i], 'size' => (int) $files['size'][$i], 'ext' => $ext];
+    }
+    return $out;
+}
+
 if ($action === 'me') {
     relationships_respond(200, ['ok' => true, 'user' => $user]);
 }
@@ -254,6 +466,65 @@ if ($action === 'search') {
         $stmt->fetchAll(PDO::FETCH_ASSOC)
     );
     relationships_respond(200, ['ok' => true, 'customers' => $customers]);
+}
+
+if ($action === 'upload_search') {
+    // Customer-name search for "Upload Files to ConnectWise". Only real
+    // ConnectWise companies (something to attach to), never the hidden
+    // 'excluded' bucket; for the Company department, only ACTIVE
+    // companies (cw_bucket NULL = not yet classified, treated as active
+    // everywhere else in Relationships too).
+    $q = trim((string) ($_GET['q'] ?? ''));
+    $dept = (string) ($_GET['dept'] ?? 'company');
+    relationships_outlook_addin_require_dept($dept);
+    if (mb_strlen($q) < 2) {
+        relationships_respond(200, ['ok' => true, 'customers' => []]);
+    }
+    $like = '%' . $q . '%';
+    $sql = "SELECT c.id, c.name, c.cw_bucket
+            FROM customers c
+            WHERE c.name LIKE :q
+              AND c.is_mock = 0
+              AND TRIM(COALESCE(c.connectwise_id, '')) <> ''
+              AND COALESCE(c.cw_bucket, 'active') <> 'excluded'";
+    $params = [':q' => $like];
+    if ($dept === 'company') {
+        $sql .= " AND COALESCE(c.cw_bucket, 'active') = 'active'";
+    }
+    if ($allowedTerritories !== null) {
+        $filter = relationships_territory_filter_sql($allowedTerritories, 'c');
+        $sql .= ' ' . $filter['sql'];
+        $params = array_merge($params, $filter['params']);
+    }
+    $sql .= ' ORDER BY c.name ASC LIMIT 25';
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute($params);
+    $customers = array_map(
+        static fn (array $r): array => ['id' => (int) $r['id'], 'name' => $r['name'], 'bucket' => $r['cw_bucket'] ?? 'active'],
+        $stmt->fetchAll(PDO::FETCH_ASSOC)
+    );
+    relationships_respond(200, ['ok' => true, 'customers' => $customers]);
+}
+
+if ($action === 'open_items') {
+    // Open service tickets or open projects for one customer, read live
+    // from ConnectWise (not a synced copy) so a ticket opened a minute ago
+    // is already pickable.
+    $dept = (string) ($_GET['dept'] ?? '');
+    relationships_outlook_addin_require_dept($dept);
+    if ($dept === 'company') {
+        relationships_respond(400, ['ok' => false, 'error' => 'Company uploads have no item to pick.']);
+    }
+    $cwCompanyId = relationships_outlook_addin_cw_company_id($pdo, $allowedTerritories, (int) ($_GET['customer_id'] ?? 0));
+    try {
+        $items = $dept === 'ticket'
+            ? relationships_outlook_addin_open_tickets($cwCompanyId)
+            : relationships_outlook_addin_open_projects($cwCompanyId);
+    } catch (Throwable $e) {
+        error_log('[outlook-addin/open_items] ' . $e->getMessage());
+        relationships_respond(502, ['ok' => false, 'error' => 'Could not load ' . ($dept === 'ticket' ? 'service tickets' : 'projects') . ' from ConnectWise. Please try again.']);
+    }
+    relationships_respond(200, ['ok' => true, 'items' => $items]);
 }
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
@@ -391,6 +662,86 @@ if ($action === 'file_documents') {
     }
 
     relationships_respond(200, ['ok' => true, 'documents' => $documents]);
+}
+
+if ($action === 'upload_to_cw') {
+    // multipart/form-data: customer_id, dept (company|ticket|project),
+    // record_id (ticket/project id; ignored for company), category?
+    // (company only), email_subject? (for the ConnectWise description),
+    // files[].
+    $dept = relationships_outlook_addin_require_dept((string) ($_POST['dept'] ?? ''));
+    $customerId = (int) ($_POST['customer_id'] ?? 0);
+    $cwCompanyId = relationships_outlook_addin_cw_company_id($pdo, $allowedTerritories, $customerId);
+
+    $label = 'Company';
+    $recordId = $cwCompanyId;
+    if ($dept !== 'company') {
+        $recordId = (int) ($_POST['record_id'] ?? 0);
+        $label = relationships_outlook_addin_verify_record($dept, $recordId, $cwCompanyId);
+    }
+
+    $uploads = relationships_outlook_addin_validated_uploads();
+
+    $emailSubject = trim((string) ($_POST['email_subject'] ?? ''));
+    $description = 'Uploaded from Outlook (Relationships Hub) by ' . $user['name'];
+    if ($emailSubject !== '') {
+        $description .= ' — email: "' . $emailSubject . '"';
+    }
+    $description = mb_substr($description, 0, 250);
+
+    $results = [];
+    if ($dept === 'company') {
+        // Company uploads go through the normal Documents pipeline, so
+        // they also show up in the customer's Documents card in
+        // Relationships, exactly like File as Document(s) always did.
+        $category = trim((string) ($_POST['category'] ?? 'General'));
+        if (!in_array($category, relationships_document_categories(), true)) {
+            $category = 'General';
+        }
+        foreach ($uploads as $u) {
+            $storedName = relationships_document_place_file($customerId, $u['ext'], $u['tmp'], true);
+            $doc = relationships_document_insert_and_push(
+                $pdo, $customerId, $u['name'], $storedName, $u['size'], $category, (int) $user['id'], $user['name']
+            );
+            $results[] = [
+                'name' => $u['name'],
+                'status' => (string) ($doc['cw_upload_status'] ?? 'failed'),
+                'error' => $doc['cw_upload_error'] ?? null,
+            ];
+        }
+    } else {
+        // Tickets/projects: straight to ConnectWise. Each file is tried
+        // independently so one ConnectWise hiccup doesn't lose the rest.
+        $recordType = relationships_outlook_addin_upload_depts()[$dept];
+        $types = relationships_document_types();
+        foreach ($uploads as $u) {
+            @set_time_limit(280);
+            try {
+                relationships_cw_upload_document(
+                    $recordType,
+                    (string) $recordId,
+                    mb_substr($u['name'], 0, 100),
+                    $u['tmp'],
+                    $u['name'],
+                    $description,
+                    $types[$u['ext']] ?? 'application/octet-stream'
+                );
+                $results[] = ['name' => $u['name'], 'status' => 'uploaded', 'error' => null];
+            } catch (Throwable $e) {
+                error_log('[outlook-addin/upload_to_cw] ' . $recordType . ' ' . $recordId . ' "' . $u['name'] . '": ' . $e->getMessage());
+                $results[] = ['name' => $u['name'], 'status' => 'failed', 'error' => mb_substr($e->getMessage(), 0, 300)];
+            }
+        }
+    }
+
+    $uploaded = count(array_filter($results, static fn (array $r): bool => $r['status'] === 'uploaded'));
+    relationships_respond(200, [
+        'ok' => true,
+        'target' => ['dept' => $dept, 'label' => $label],
+        'files' => $results,
+        'uploaded' => $uploaded,
+        'failed' => count($results) - $uploaded,
+    ]);
 }
 
 if ($action === 'outgrow') {
