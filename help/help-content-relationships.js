@@ -234,7 +234,7 @@
         def: 'Shows how many customers are at each of the seven checklist steps for every missing service, grouped by pillar, plus a PeopleFirst checkin and risk-scan summary.',
         where: 'Hub home > Sales > Cross-Sell Report.', link: LV('Open the Cross-Sell Report', 'report', 'sales'), why: 'See the whole cross-sell pipeline and who is due on PeopleFirst commitments.',
         steps: ['Click a non-zero count.', 'Click a customer to open their checklist.', 'In the PeopleFirst banner, click a count for who still needs a checkin this month or a scan this quarter.'],
-        notes: ['Killed opportunities are excluded; Closed counts customers who finished all seven steps and are to be re-addressed in 180 days.'], added: '2026-09-15', updated: '2026-09-15', kw: ['pipeline', 'report', 'steps', 'peoplefirst'] },
+        notes: ['Only accounts whose ConnectWise status is Active, Delinquent or Special Info are counted; prospects, residential customers and vendors are left out.', 'Killed opportunities are excluded; Closed counts customers who finished all seven steps and are to be re-addressed in 180 days.'], added: '2026-09-15', updated: '2026-09-15', kw: ['pipeline', 'report', 'steps', 'peoplefirst'] },
       { id: 'rel-prospecting', title: 'Prospecting: Find, profile and claim',
         def: 'A research agent searches the public web for target businesses within a radius of a location, builds a profile and lets you claim a prospect.',
         where: 'Hub home > Sales > Prospecting > Find Prospects.', link: LV('Open Prospecting', 'prospecting', 'sales'), why: 'Generates new leads and starts a 90-day clock when you claim one.',

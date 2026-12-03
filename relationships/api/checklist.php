@@ -379,8 +379,18 @@ function relationships_missing_services_with_progress(PDO $pdo, ?array $allowedT
     $territoryFilter = $allowedTerritories === null
         ? ['sql' => '', 'params' => []]
         : relationships_territory_filter_sql($allowedTerritories, 'customers');
+    // Active accounts only -- added 2026-12-03 per Michael: "focus only on
+    // the accounts that are in status: Active, Special Info, and
+    // Delinquent. No prospect companies should be in this report."
+    // cw_bucket = 'active' is exactly that set: the Company Status sync
+    // (connectwise-prospect-sync-core.php, RELATIONSHIPS_CW_ACTIVE_STATUSES)
+    // writes 'active' only for those three ConnectWise statuses on a
+    // non-Vendor company, so Prospects, Residential, Vendors and excluded
+    // rows all drop out. A customer not yet classified (cw_bucket NULL,
+    // e.g. just created by the Agreement sync) is left out until the next
+    // Company Status sync confirms its status, rather than guessed at.
     $customerStmt = $pdo->prepare(
-        "SELECT id, name, voip_hosted_elsewhere FROM customers WHERE COALESCE(cw_bucket, '') != 'excluded' AND COALESCE(is_duplicate_hidden, 0) = 0 {$territoryFilter['sql']} ORDER BY name ASC"
+        "SELECT id, name, voip_hosted_elsewhere FROM customers WHERE cw_bucket = 'active' AND COALESCE(is_duplicate_hidden, 0) = 0 {$territoryFilter['sql']} ORDER BY name ASC"
     );
     $customerStmt->execute($territoryFilter['params']);
     $customers = $customerStmt->fetchAll(PDO::FETCH_ASSOC);

@@ -18,3 +18,15 @@
 <IfModule mod_headers.c>
     Header always set Content-Security-Policy "upgrade-insecure-requests; frame-ancestors 'self' https://outlook.office.com https://outlook.office365.com https://outlook.live.com https://*.outlook.com; object-src 'none'; base-uri 'self'"
 </IfModule>
+
+# taskpane.html must never be served from a stale cache: it's the one
+# un-versioned URL (manifest.xml points straight at it), and it's what
+# pulls in the versioned taskpane.js?v=N / taskpane.css?v=N. Without
+# this, New Outlook's embedded browser kept showing the previous build
+# after a deploy (2026-12-03). "no-cache" still allows a cheap 304
+# revalidation via Last-Modified, it just forces the check every open.
+<IfModule mod_headers.c>
+    <FilesMatch "\.html$">
+        Header set Cache-Control "no-cache, must-revalidate"
+    </FilesMatch>
+</IfModule>
