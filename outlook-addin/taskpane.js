@@ -35,7 +35,7 @@
 
   var root = document.getElementById('app-root');
   var dialog = null;
-  var searchDebounceTimer = null;
+  var searchSeq = 0;
 
   var state = {
     // 'loading' | 'signin' | 'resolving-customer' | 'pick-customer' | 'menu' | 'upload' | 'create-meeting' | 'create-todo' | 'outgrow' | 'done'
@@ -54,6 +54,7 @@
 
     customer: null, // { id, name }
     searchQuery: '',
+    searchedQuery: null, // the term the current searchResults are for (null = not searched yet)
     searchResults: [],
     searching: false,
 
@@ -318,32 +319,41 @@
     });
   }
 
+  // Searches run only when the rep presses Enter (or clicks Search) --
+  // NOT on every keystroke, which fired a request per letter and let
+  // out-of-order responses overwrite each other (changed 2026-12-03 per
+  // Michael). Typing just updates state.searchQuery without re-rendering.
   function runSearch(q) {
     state.searchQuery = q;
-    if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
-    if (q.trim().length < 2) {
+    q = q.trim();
+    if (q.length < 2) {
+      state.searchedQuery = q;
       state.searchResults = [];
       render();
       return;
     }
-    searchDebounceTimer = setTimeout(function () {
-      state.searching = true;
+    var seq = ++searchSeq;
+    state.searching = true;
+    render();
+    apiGet('search', { q: q }).then(function (r) {
+      if (seq !== searchSeq) return;
+      state.searching = false;
+      state.searchedQuery = q;
+      state.searchResults = (r.data && r.data.ok) ? r.data.customers : [];
       render();
-      apiGet('search', { q: q }).then(function (r) {
-        state.searching = false;
-        state.searchResults = (r.data && r.data.ok) ? r.data.customers : [];
-        render();
-      }).catch(function () {
-        state.searching = false;
-        state.searchResults = [];
-        render();
-      });
-    }, 300);
+    }).catch(function () {
+      if (seq !== searchSeq) return;
+      state.searching = false;
+      state.searchedQuery = q;
+      state.searchResults = [];
+      render();
+    });
   }
 
   function pickCustomer(customer) {
     state.customer = customer;
     state.searchQuery = '';
+    state.searchedQuery = null;
     state.searchResults = [];
     state.stage = 'menu';
     state.error = null;
@@ -442,6 +452,22 @@
     );
   }
 
+  function searchBoxHtml(inputId, buttonAction, placeholder, value) {
+    return (
+      '<div class="search-row">' +
+        '<input type="text" id="' + inputId + '" autocomplete="off" enterkeyhint="search" placeholder="' + esc(placeholder) + '" value="' + esc(value) + '">' +
+        '<button class="search-btn" data-action="' + buttonAction + '" type="button">Search</button>' +
+      '</div>'
+    );
+  }
+
+  // Hint under a search box when there's nothing else to show.
+  function searchStatusHint(searchedQuery, noneText) {
+    if (searchedQuery === null) return '<div class="hint">Type the full name, then press Enter.</div>';
+    if (searchedQuery.length < 2) return '<div class="hint">Type at least 2 characters, then press Enter.</div>';
+    return '<div class="hint">' + esc(noneText) + ' for \u201c' + esc(searchedQuery) + '\u201d.</div>';
+  }
+
   function pickCustomerHtml() {
     var resultsHtml = '';
     if (state.searching) {
@@ -450,14 +476,14 @@
       resultsHtml = '<div class="search-results">' + state.searchResults.map(function (c) {
         return '<div class="search-result" data-action="pick-customer" data-id="' + c.id + '" data-name="' + esc(c.name) + '">' + esc(c.name) + '</div>';
       }).join('') + '</div>';
-    } else if (state.searchQuery.trim().length >= 2) {
-      resultsHtml = '<div class="hint">No matching customers.</div>';
+    } else {
+      resultsHtml = searchStatusHint(state.searchedQuery, 'No matching customers');
     }
     return (
       '<div class="card">' +
         '<h2 class="card-title">Which customer is this?</h2>' +
         '<p class="hint" style="margin-top:-4px;">We couldn\'t match ' + esc(state.email.senderEmail || 'this sender') + ' to a customer automatically. Search by name below.</p>' +
-        '<input type="text" id="customer-search-input" placeholder="Search customers…" value="' + esc(state.searchQuery) + '">' +
+        searchBoxHtml('customer-search-input', 'run-customer-search', 'Search customers…', state.searchQuery) +
         resultsHtml +
       '</div>'
     );
@@ -501,7 +527,6 @@
     { key: 'project', label: 'Project', plural: 'open projects' },
   ];
   var UP_MAX_BYTES = 100 * 1024 * 1024; // documents-core.php's per-file cap
-  var upSearchTimer = null;
   var upSearchSeq = 0;
   var upItemsSeq = 0;
 
@@ -518,6 +543,7 @@
       query: '',
       results: [],
       searching: false,
+      searchedQuery: null,
       company: state.customer ? { id: state.customer.id, name: state.customer.name } : null,
       items: [],
       itemsLoading: false,
@@ -525,7 +551,8 @@
       itemFilter: '',
       item: null,
       selectedAttachmentIds: {},
-      localFiles: [],
+      localFiles: [], // [ { file: File, base: 'editable name', ext: '.pdf' } ]
+      attNames: {}, // email attachment id -> edited base name (no extension)
       category: 'General',
     };
   }
@@ -542,6 +569,42 @@
     var n = up.localFiles.length;
     Object.keys(up.selectedAttachmentIds).forEach(function (k) { if (up.selectedAttachmentIds[k]) n++; });
     return n;
+  }
+
+  // ---- Renaming before upload (added 2026-12-03) -------------------------
+  // The rep can rename any picked file. Only the part before the
+  // extension is editable: the server checks the extension against the
+  // Documents allow-list and sniffs the file's bytes to match it, so
+  // letting it change would just turn a good file into a rejected one.
+
+  function splitFileName(name) {
+    name = String(name || '');
+    var dot = name.lastIndexOf('.');
+    if (dot <= 0 || dot === name.length - 1) return { base: name, ext: '' };
+    return { base: name.slice(0, dot), ext: name.slice(dot) };
+  }
+
+  // Strips characters Windows/ConnectWise don't allow in a file name;
+  // falls back to the original name if nothing usable is left.
+  function finalFileName(editedBase, originalName) {
+    var parts = splitFileName(originalName);
+    var base = String(editedBase == null ? parts.base : editedBase)
+      .replace(/[\\/:*?"<>|\u0000-\u001f]/g, '')
+      .replace(/\s+/g, ' ')
+      .replace(/[. ]+$/, '')
+      .trim();
+    if (!base) base = parts.base;
+    return base + parts.ext;
+  }
+
+  function renameRowHtml(inputId, dataAttr, dataValue, base, ext) {
+    return (
+      '<div class="rename-row">' +
+        '<span class="rename-label">Save as</span>' +
+        '<input type="text" id="' + inputId + '" ' + dataAttr + '="' + esc(dataValue) + '" value="' + esc(base) + '" autocomplete="off" spellcheck="false">' +
+        (ext ? '<span class="rename-ext">' + esc(ext) + '</span>' : '') +
+      '</div>'
+    );
   }
 
   function uploadHtml() {
@@ -564,17 +627,18 @@
       html += '<div class="picked-row"><span class="picked-name">' + esc(up.company.name) + '</span>' +
         '<button class="btn-link" data-action="up-change-company" type="button">Change</button></div>';
     } else {
-      html += '<input type="text" id="up-search-input" autocomplete="off" placeholder="Type a customer’s name…" value="' + esc(up.query) + '">';
+      html += searchBoxHtml('up-search-input', 'up-run-search', 'Type a customer’s name…', up.query);
       if (up.searching) {
         html += '<div class="hint">Searching…</div>';
       } else if (up.results.length) {
         html += '<div class="search-results">' + up.results.map(function (c) {
           return '<div class="search-result" data-action="up-pick-company" data-id="' + c.id + '" data-name="' + esc(c.name) + '">' + esc(c.name) + '</div>';
         }).join('') + '</div>';
-      } else if (up.query.trim().length >= 2) {
-        html += '<div class="hint">No matching ' + (up.dept === 'company' ? 'active companies' : 'customers') + '.</div>';
-      } else if (up.dept === 'company') {
-        html += '<div class="hint">Only active companies are listed.</div>';
+      } else {
+        html += searchStatusHint(up.searchedQuery, 'No matching ' + (up.dept === 'company' ? 'active companies' : 'customers'));
+        if (up.dept === 'company' && up.searchedQuery === null) {
+          html += '<div class="hint">Only active companies are listed.</div>';
+        }
       }
     }
 
@@ -625,22 +689,30 @@
     var atts = state.email.attachments;
     var html = '<label class="field-label">' + (up.dept === 'company' ? '3' : '4') + '. Files</label>';
     if (atts.length) {
-      html += '<div class="sub-label">From this email</div>' + atts.map(function (a) {
-        var checked = up.selectedAttachmentIds[a.id] ? ' checked' : '';
+      html += '<div class="sub-label">From this email</div>' + atts.map(function (a, idx) {
+        var selected = !!up.selectedAttachmentIds[a.id];
+        var parts = splitFileName(a.name);
+        var base = up.attNames[a.id] != null ? up.attNames[a.id] : parts.base;
         return (
-          '<label class="attachment-row">' +
-            '<input type="checkbox" data-up-attachment-id="' + esc(a.id) + '"' + checked + '>' +
-            '<div><div class="attachment-name">' + esc(a.name) + '</div><div class="attachment-size">' + fmtBytes(a.size) + '</div></div>' +
-          '</label>'
+          '<div class="file-block">' +
+            '<label class="attachment-row">' +
+              '<input type="checkbox" data-up-attachment-id="' + esc(a.id) + '"' + (selected ? ' checked' : '') + '>' +
+              '<div><div class="attachment-name">' + esc(a.name) + '</div><div class="attachment-size">' + fmtBytes(a.size) + '</div></div>' +
+            '</label>' +
+            (selected ? renameRowHtml('up-name-a-' + idx, 'data-up-rename-att', a.id, base, parts.ext) : '') +
+          '</div>'
         );
       }).join('');
     }
     if (up.localFiles.length) {
       html += '<div class="sub-label">From your computer</div>' + up.localFiles.map(function (f, idx) {
         return (
-          '<div class="attachment-row">' +
-            '<button type="button" class="remove-file" data-action="up-remove-local" data-index="' + idx + '" title="Remove">×</button>' +
-            '<div><div class="attachment-name">' + esc(f.name) + '</div><div class="attachment-size">' + fmtBytes(f.size) + '</div></div>' +
+          '<div class="file-block">' +
+            '<div class="attachment-row">' +
+              '<button type="button" class="remove-file" data-action="up-remove-local" data-index="' + idx + '" title="Remove">×</button>' +
+              '<div><div class="attachment-name">' + esc(f.file.name) + '</div><div class="attachment-size">' + fmtBytes(f.file.size) + '</div></div>' +
+            '</div>' +
+            renameRowHtml('up-name-l-' + idx, 'data-up-rename-local', String(idx), f.base, f.ext) +
           '</div>'
         );
       }).join('');
@@ -868,46 +940,50 @@
     state.error = null;
     if (up.company) {
       if (key !== 'company') { upLoadItems(); return; }
-    } else if (up.query.trim().length >= 2) {
-      upRunSearch(up.query); // re-run: Company lists active companies only
+    } else if (up.searchedQuery !== null && up.searchedQuery.length >= 2) {
+      upRunSearch(up.searchedQuery); // re-run the last search: Company lists active companies only
+      return;
     }
     render();
   }
 
+  // Enter-to-search, same as runSearch() above (no per-keystroke requests).
   function upRunSearch(q) {
     var up = state.up;
     up.query = q;
-    if (upSearchTimer) clearTimeout(upSearchTimer);
-    if (q.trim().length < 2) {
+    q = q.trim();
+    if (q.length < 2) {
       upSearchSeq++;
+      up.searchedQuery = q;
       up.results = [];
       up.searching = false;
       render();
       return;
     }
-    upSearchTimer = setTimeout(function () {
-      var seq = ++upSearchSeq;
-      up.searching = true;
+    var seq = ++upSearchSeq;
+    up.searching = true;
+    render();
+    apiGet('upload_search', { q: q, dept: up.dept || 'company' }).then(function (r) {
+      if (seq !== upSearchSeq || state.up !== up) return;
+      up.searching = false;
+      up.searchedQuery = q;
+      up.results = (r.data && r.data.ok) ? r.data.customers : [];
       render();
-      apiGet('upload_search', { q: q, dept: up.dept || 'company' }).then(function (r) {
-        if (seq !== upSearchSeq || state.up !== up) return;
-        up.searching = false;
-        up.results = (r.data && r.data.ok) ? r.data.customers : [];
-        render();
-      }).catch(function () {
-        if (seq !== upSearchSeq || state.up !== up) return;
-        up.searching = false;
-        up.results = [];
-        state.error = 'Could not search customers. Please try again.';
-        render();
-      });
-    }, 300);
+    }).catch(function () {
+      if (seq !== upSearchSeq || state.up !== up) return;
+      up.searching = false;
+      up.searchedQuery = q;
+      up.results = [];
+      state.error = 'Could not search customers. Please try again.';
+      render();
+    });
   }
 
   function upPickCompany(company) {
     var up = state.up;
     up.company = company;
     up.query = '';
+    up.searchedQuery = null;
     up.results = [];
     up.item = null;
     state.error = null;
@@ -946,7 +1022,7 @@
     var ids = Object.keys(up.selectedAttachmentIds).filter(function (k) { return up.selectedAttachmentIds[k]; });
     if (!ids.length && !up.localFiles.length) return;
 
-    var tooBig = up.localFiles.filter(function (f) { return f.size > UP_MAX_BYTES; })
+    var tooBig = up.localFiles.map(function (f) { return f.file; }).filter(function (f) { return f.size > UP_MAX_BYTES; })
       .concat(state.email.attachments.filter(function (a) { return up.selectedAttachmentIds[a.id] && a.size > UP_MAX_BYTES; }));
     if (tooBig.length) {
       state.error = '"' + tooBig[0].name + '" is larger than the 100 MB limit.';
@@ -964,7 +1040,7 @@
     Promise.all(ids.map(function (id) {
       var meta = attachmentsById[id];
       return getAttachmentContent(id).then(function (base64) {
-        return { name: meta.name, blob: base64ToBlob(base64, meta.contentType) };
+        return { name: finalFileName(up.attNames[id], meta.name), blob: base64ToBlob(base64, meta.contentType) };
       });
     })).then(function (parts) {
       var formData = new FormData();
@@ -974,7 +1050,7 @@
       formData.append('category', up.category);
       formData.append('email_subject', ids.length ? (state.email.subject || '') : '');
       parts.forEach(function (p) { formData.append('files[]', p.blob, p.name); });
-      up.localFiles.forEach(function (f) { formData.append('files[]', f, f.name); });
+      up.localFiles.forEach(function (f) { formData.append('files[]', f.file, finalFileName(f.base, f.file.name)); });
       return apiPostForm('upload_to_cw', formData);
     }).then(function (r) {
       state.busy = false;
@@ -998,6 +1074,7 @@
     // Same department/customer/item, fresh file picks.
     state.up.selectedAttachmentIds = {};
     state.up.localFiles = [];
+    state.up.attNames = {};
     state.doneResult = null;
     state.error = null;
     state.stage = 'upload';
@@ -1092,14 +1169,22 @@
   // ---- Events -------------------------------------------------------
 
   function bindEvents() {
+    // Typing only remembers the text (no render, no request); Enter or
+    // the Search button runs the search.
     var searchInput = document.getElementById('customer-search-input');
     if (searchInput) {
-      searchInput.addEventListener('input', function () { runSearch(searchInput.value); });
+      searchInput.addEventListener('input', function () { state.searchQuery = searchInput.value; });
+      searchInput.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); runSearch(searchInput.value); }
+      });
     }
 
     var upSearch = document.getElementById('up-search-input');
     if (upSearch) {
-      upSearch.addEventListener('input', function () { upRunSearch(upSearch.value); });
+      upSearch.addEventListener('input', function () { state.up.query = upSearch.value; });
+      upSearch.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); upRunSearch(upSearch.value); }
+      });
     }
     var upFilter = document.getElementById('up-item-filter');
     if (upFilter) {
@@ -1114,10 +1199,23 @@
     var upFile = document.getElementById('up-file-input');
     if (upFile) {
       upFile.addEventListener('change', function () {
-        Array.prototype.forEach.call(upFile.files || [], function (f) { state.up.localFiles.push(f); });
+        Array.prototype.forEach.call(upFile.files || [], function (f) {
+          var parts = splitFileName(f.name);
+          state.up.localFiles.push({ file: f, base: parts.base, ext: parts.ext });
+        });
         render();
       });
     }
+    // Rename boxes: just remember the text (no re-render while typing).
+    root.querySelectorAll('[data-up-rename-att]').forEach(function (el) {
+      el.addEventListener('input', function () { state.up.attNames[el.getAttribute('data-up-rename-att')] = el.value; });
+    });
+    root.querySelectorAll('[data-up-rename-local]').forEach(function (el) {
+      el.addEventListener('input', function () {
+        var f = state.up.localFiles[Number(el.getAttribute('data-up-rename-local'))];
+        if (f) f.base = el.value;
+      });
+    });
     var upCategory = document.getElementById('up-category');
     if (upCategory) {
       upCategory.addEventListener('change', function () { state.up.category = upCategory.value; });
@@ -1128,10 +1226,12 @@
         var action = el.getAttribute('data-action');
         if (action === 'signin') { openSignInDialog(); }
         else if (action === 'signout') { signOut(); }
-        else if (action === 'change-customer') { state.customer = null; state.stage = 'pick-customer'; state.searchResults = []; render(); }
+        else if (action === 'change-customer') { state.customer = null; state.stage = 'pick-customer'; state.searchResults = []; state.searchedQuery = null; render(); }
         else if (action === 'pick-customer') { pickCustomer({ id: Number(el.getAttribute('data-id')), name: el.getAttribute('data-name') }); }
         else if (action === 'back-to-menu') { state.stage = 'menu'; state.error = null; state.doneResult = null; render(); }
         else if (action === 'goto-upload') { gotoUpload(); }
+        else if (action === 'run-customer-search') { runSearch((document.getElementById('customer-search-input') || {}).value || state.searchQuery); }
+        else if (action === 'up-run-search') { upRunSearch((document.getElementById('up-search-input') || {}).value || state.up.query); }
         else if (action === 'up-dept') { upSetDept(el.getAttribute('data-dept')); }
         else if (action === 'up-pick-company') { upPickCompany({ id: Number(el.getAttribute('data-id')), name: el.getAttribute('data-name') }); }
         else if (action === 'up-change-company') { state.up.company = null; state.up.item = null; state.up.items = []; state.up.itemsError = null; render(); }

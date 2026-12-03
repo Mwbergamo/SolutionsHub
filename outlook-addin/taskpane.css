@@ -300,3 +300,27 @@ label.attachment-row { cursor: pointer; }
 .remove-file:hover { border-color: oklch(0.6 0.12 27); color: oklch(0.85 0.1 27); }
 .file-pick { display: block; text-align: center; }
 .file-pick input[type="file"] { display: none; }
+
+/* Enter-to-search box + Search button (added 2026-12-03) */
+.search-row { display: flex; gap: 6px; align-items: stretch; }
+.search-row input[type="text"] { flex: 1 1 auto; min-width: 0; }
+.search-btn {
+  flex: none;
+  font: inherit; font-size: 12px; font-weight: 600;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid #c15fb0;
+  background: #c15fb0;
+  color: white;
+  cursor: pointer;
+}
+.search-btn:hover { background: #d375c2; border-color: #d375c2; }
+
+/* Rename-before-upload row (added 2026-12-03) */
+.file-block { border-bottom: 1px solid oklch(0.24 0.02 255); padding-bottom: 6px; }
+.file-block:last-of-type { border-bottom: none; }
+.file-block .attachment-row { border-bottom: none; padding-bottom: 4px; }
+.rename-row { display: flex; align-items: center; gap: 6px; margin: 0 0 4px 22px; }
+.rename-label { flex: none; font-size: 11px; color: oklch(0.62 0.02 255); }
+.rename-row input[type="text"] { flex: 1 1 auto; min-width: 0; padding: 5px 8px; font-size: 12px; }
+.rename-ext { flex: none; font-size: 12px; color: oklch(0.75 0.015 255); }
