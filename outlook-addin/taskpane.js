@@ -436,7 +436,7 @@
   function signInHtml() {
     return (
       '<div class="card">' +
-        '<p style="margin:0 0 10px;font-size:13px;color:oklch(0.8 0.015 255);">Sign in with your CodeBlue Microsoft 365 account to file this email in Relationships.</p>' +
+        '<p style="margin:0 0 10px;font-size:13px;color:#3F475C;">Sign in with your CodeBlue Microsoft 365 account to file this email in Relationships.</p>' +
         '<button class="btn btn-primary" data-action="signin" type="button">Sign in with Microsoft</button>' +
       '</div>'
     );

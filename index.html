@@ -2,21 +2,8 @@
 <html lang="en">
 <head>
 <script>
-// Set the theme attribute before first paint so there's no flash of the
-// wrong theme. Mirrors what toggleTheme() in app.js does at runtime;
-// kept tiny and dependency-free since it must run before anything else.
-(function () {
-  var theme = 'dark';
-  try {
-    var saved = localStorage.getItem('cbt-theme');
-    if (saved === 'light' || saved === 'dark') {
-      theme = saved;
-    } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) {
-      theme = 'light';
-    }
-  } catch (e) {}
-  document.documentElement.setAttribute('data-theme', theme);
-})();
+/* 2026-12-04: the portal is light-only (CodeBlue design language). */
+document.documentElement.setAttribute('data-theme', 'light');
 </script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -24,8 +11,10 @@
 <meta name="description" content="CodeBlue Technology solutions-consulting quoting tool.">
 <link rel="icon" type="image/png" href="assets/favicon.png">
 <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
-<link href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600;700&family=Libre+Franklin:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=homedash1">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/codeblue-theme.css?v=1">
+<link rel="stylesheet" href="styles.css?v=cb1">
+<script src="/assets/codeblue-shell.js?v=1" defer></script>
 </head>
 <body>
 <div id="app-root"></div>
@@ -39,7 +28,7 @@
   runtime.js for how the sc-if / sc-for / {{}} syntax below is interpreted.
 -->
 <script type="text/x-template" id="app-template">
-<div class="app-shell" style="background:var(--cbt-bg-page);display:flex;flex-direction:column;font-family:'Libre Franklin',sans-serif;overflow:hidden;position:relative;height:100vh;width:100%;">
+<div class="app-shell" style="background:var(--cbt-bg-page);display:flex;flex-direction:column;font-family:'Inter',sans-serif;overflow:hidden;position:relative;height:100vh;width:100%;">
 
   <!-- Header -->
   <div class="app-header" style="flex:0 0 84px;display:flex;align-items:center;justify-content:space-between;padding:0 40px;background:var(--cbt-bg-header);border-bottom:1px solid var(--cbt-border-header);">
@@ -50,21 +39,13 @@
       <sc-if value="{{showBreadcrumb}}" hint-placeholder-val="{{false}}">
         <div style="display:flex;align-items:center;gap:8px;color:var(--cbt-text-on-dark-muted);font-size:14px;">
           <span>/</span>
-          <span style="color:oklch(0.8 0.01 255);">{{breadcrumb}}</span>
+          <span style="color:#3F475C;">{{breadcrumb}}</span>
         </div>
       </sc-if>
     </div>
     <div style="display:flex;align-items:center;gap:12px;">
       <!-- Zultys Call Experience Configurator link moved into the Solutions
            Creator tile grid 2026-09-16, per Michael -- no longer in the header. -->
-      <button data-on-click="{{onToggleTheme}}" aria-label="{{themeToggleLabel}}" title="{{themeToggleLabel}}" style="display:flex;align-items:center;justify-content:center;width:38px;height:38px;background:var(--cbt-bg-control);border:1px solid var(--cbt-border-control);border-radius:999px;cursor:pointer;color:var(--cbt-text-on-dark-primary);">
-        <sc-if value="{{isDarkTheme}}" hint-placeholder-val="{{true}}">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8Z"></path></svg>
-        </sc-if>
-        <sc-if value="{{isLightTheme}}" hint-placeholder-val="{{false}}">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg>
-        </sc-if>
-      </button>
       <button data-on-click="{{onOpenHelp}}" aria-label="Clyde Support: send a suggestion, report an issue or ask for help" title="Clyde Support" style="display:flex;align-items:center;gap:8px;background:var(--cbt-bg-control);border:1px solid var(--cbt-border-control);color:var(--cbt-text-on-dark-primary);font-size:14px;font-weight:600;padding:10px 18px;border-radius:999px;cursor:pointer;">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"></circle><path d="M9.1 9.2a3 3 0 0 1 5.8 1c0 2-3 2.6-3 4.3"></path><circle cx="12" cy="17.6" r=".6" fill="currentColor"></circle></svg>
         Clyde Support
@@ -99,7 +80,7 @@
                  2026-11-12) even though his own mockup's quick sketch
                  left it off. -->
             <nav class="home-nav">
-              <button type="button" data-on-click="{{goToSolutionsCreator}}" class="home-nav-item" style="--c:#4d7bd6">
+              <button type="button" data-on-click="{{goToSolutionsCreator}}" class="home-nav-item" style="--c:#2F5BB8">
                 <span class="home-nav-item-chip"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"></rect><rect x="14" y="3" width="7" height="7" rx="1.5"></rect><rect x="3" y="14" width="7" height="7" rx="1.5"></rect><rect x="14" y="14" width="7" height="7" rx="1.5"></rect></svg></span>
                 <span class="home-nav-item-label">Solutions Creator</span>
                 <sc-if value="{{scHasSelections}}" hint-placeholder-val="{{false}}"><span class="home-nav-item-badge">{{scSelectedCount}}</span></sc-if>
@@ -170,9 +151,9 @@
         <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;">
           <div style="display:flex;align-items:center;gap:14px;">
             <div data-on-click="{{goOverview}}" style="width:36px;height:36px;border-radius:999px;background:var(--cbt-bg-control-2);display:flex;align-items:center;justify-content:center;cursor:pointer;">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1A2238" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
             </div>
-            <div style="font-family:'Jost',sans-serif;font-size:25px;font-weight:700;color:var(--cbt-text-on-dark-primary);">Solutions Creator</div>
+            <div style="font-family:'Plus Jakarta Sans',sans-serif;font-size:25px;font-weight:700;color:var(--cbt-text-on-dark-primary);">Solutions Creator</div>
           </div>
           <!-- Project Mode toggle (2026-09-23) -- see claude/solutions-creator-project-mode.md -->
           <button data-on-click="{{onToggleProjectMode}}" style="{{projectModeToggleStyle}}">
@@ -180,12 +161,12 @@
             {{projectModeLabel}}
           </button>
         </div>
-        <div style="margin-top:8px;margin-left:50px;font-size:14px;color:oklch(0.62 0.02 255);max-width:680px;">Search services, or tap into whatever's relevant to this conversation.</div>
+        <div style="margin-top:8px;margin-left:50px;font-size:14px;color:#5A6275;max-width:680px;">Search services, or tap into whatever's relevant to this conversation.</div>
 
         <div style="margin-top:26px;margin-left:50px;max-width:640px;position:relative;">
           <div style="display:flex;align-items:center;gap:10px;background:var(--cbt-card-bg);border-radius:999px;padding:6px 8px 6px 20px;">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--cbt-text-on-dark-faint)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex:0 0 auto;"><circle cx="11" cy="11" r="7"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-            <input value="{{searchQuery}}" data-on-input="{{onSearchInput}}" data-on-keydown="{{onSearchKeyDown}}" placeholder="Search services — try “help desk” or “cameras”…" style="flex:1;border:none;outline:none;background:transparent;font-family:'Libre Franklin',sans-serif;font-size:14.5px;color:var(--cbt-text-on-light-primary);padding:12px 0;">
+            <input value="{{searchQuery}}" data-on-input="{{onSearchInput}}" data-on-keydown="{{onSearchKeyDown}}" placeholder="Search services — try “help desk” or “cameras”…" style="flex:1;border:none;outline:none;background:transparent;font-family:'Inter',sans-serif;font-size:14.5px;color:var(--cbt-text-on-light-primary);padding:12px 0;">
             <sc-if value="{{searchHasQuery}}" hint-placeholder-val="{{false}}">
               <button data-on-click="{{onClearSearch}}" aria-label="Clear search" style="width:28px;height:28px;flex:0 0 auto;border-radius:999px;border:none;background:var(--cbt-card-border);color:var(--cbt-text-on-dark-disabled);font-size:14px;font-weight:700;cursor:pointer;line-height:1;">×</button>
             </sc-if>
@@ -201,7 +182,7 @@
           </sc-if>
 
           <sc-if value="{{searchHasQuery}}" hint-placeholder-val="{{false}}">
-            <div style="position:absolute;top:calc(100% + 8px);left:0;right:0;background:var(--cbt-card-bg);border-radius:16px;padding:8px;box-shadow:0 16px 40px rgba(0,0,0,0.45);max-height:320px;overflow-y:auto;z-index:20;">
+            <div style="position:absolute;top:calc(100% + 8px);left:0;right:0;background:var(--cbt-card-bg);border-radius:16px;padding:8px;box-shadow:0 16px 40px rgba(31, 42, 68, 0.158);max-height:320px;overflow-y:auto;z-index:20;">
               <sc-if value="{{searchHasResults}}" hint-placeholder-val="{{false}}">
                 <sc-for list="{{searchResults}}" as="r" hint-placeholder-count="3">
                   <div data-on-click="{{r.onClick}}" style="padding:12px 14px;border-radius:10px;cursor:pointer;">
@@ -224,7 +205,7 @@
           <div class="{{itCrossSellClass}}" data-on-click="{{goToIT}}" style="{{itCardStyle}}">
             <div style="display:flex;align-items:center;justify-content:space-between;">
               <div style="width:46px;height:46px;border-radius:13px;background:{{accentColor}};display:flex;align-items:center;justify-content:center;">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="19" height="13" rx="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#1A2238" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="19" height="13" rx="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
               </div>
 
               <div style="display:flex;align-items:center;gap:8px;">
@@ -239,7 +220,7 @@
               </div>
             </div>
             <div>
-              <div style="font-family:'Jost',sans-serif;font-size:19px;font-weight:700;color:var(--cbt-text-on-light-primary);">IT Services</div>
+              <div style="font-family:'Plus Jakarta Sans',sans-serif;font-size:19px;font-weight:700;color:var(--cbt-text-on-light-primary);">IT Services</div>
               <div style="margin-top:6px;font-size:13px;line-height:1.4;color:var(--cbt-text-on-light-secondary);">Your dedicated IT department — support, protection, and strategy in one place.</div>
               <sc-if value="{{itCyberSellFlag}}" hint-placeholder-val="{{false}}">
                 <div style="margin-top:8px;display:inline-flex;align-items:center;gap:5px;background:var(--cbt-badge-amber-bg);color:var(--cbt-badge-amber-text);font-size:11px;font-weight:700;padding:4px 10px;border-radius:999px;">✦ Cyber Security follow-up</div>
@@ -251,7 +232,7 @@
           <div class="{{dcCrossSellClass}}" data-on-click="{{goToDC}}" style="{{dcCardStyle}}">
             <div style="display:flex;align-items:center;justify-content:space-between;">
               <div style="width:46px;height:46px;border-radius:13px;background:{{accentColor}};display:flex;align-items:center;justify-content:center;">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="6.5" rx="1.4"></rect><rect x="4" y="14.5" width="16" height="6.5" rx="1.4"></rect><circle cx="8" cy="6.25" r="0.9" fill="white" stroke="none"></circle><circle cx="8" cy="17.75" r="0.9" fill="white" stroke="none"></circle></svg>
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#1A2238" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="6.5" rx="1.4"></rect><rect x="4" y="14.5" width="16" height="6.5" rx="1.4"></rect><circle cx="8" cy="6.25" r="0.9" fill="#1A2238" stroke="none"></circle><circle cx="8" cy="17.75" r="0.9" fill="#1A2238" stroke="none"></circle></svg>
               </div>
 
               <div style="display:flex;align-items:center;gap:8px;">
@@ -266,7 +247,7 @@
               </div>
             </div>
             <div>
-              <div style="font-family:'Jost',sans-serif;font-size:19px;font-weight:700;color:var(--cbt-text-on-light-primary);">Data Center Services</div>
+              <div style="font-family:'Plus Jakarta Sans',sans-serif;font-size:19px;font-weight:700;color:var(--cbt-text-on-light-primary);">Data Center Services</div>
               <div style="margin-top:6px;font-size:13px;line-height:1.4;color:var(--cbt-text-on-light-secondary);">Cloud, hosting, connectivity, and recovery built for uptime.</div>
             </div>
             <div style="font-size:11.5px;color:var(--cbt-text-on-dark-muted);font-weight:700;letter-spacing:.03em;">5 SERVICE AREAS →</div>
@@ -275,7 +256,7 @@
           <div class="{{voipCrossSellClass}}" data-on-click="{{goToVoIP}}" style="{{voipCardStyle}}">
             <div style="display:flex;align-items:center;justify-content:space-between;">
               <div style="width:46px;height:46px;border-radius:13px;background:{{accentColor}};display:flex;align-items:center;justify-content:center;">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 13v-1.5a8 8 0 0 1 16 0V13"></path><rect x="2" y="13" width="4.5" height="7" rx="2"></rect><rect x="17.5" y="13" width="4.5" height="7" rx="2"></rect></svg>
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#1A2238" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 13v-1.5a8 8 0 0 1 16 0V13"></path><rect x="2" y="13" width="4.5" height="7" rx="2"></rect><rect x="17.5" y="13" width="4.5" height="7" rx="2"></rect></svg>
               </div>
 
               <div style="display:flex;align-items:center;gap:8px;">
@@ -290,7 +271,7 @@
               </div>
             </div>
             <div>
-              <div style="font-family:'Jost',sans-serif;font-size:19px;font-weight:700;color:var(--cbt-text-on-light-primary);">Voice over IP Services</div>
+              <div style="font-family:'Plus Jakarta Sans',sans-serif;font-size:19px;font-weight:700;color:var(--cbt-text-on-light-primary);">Voice over IP Services</div>
               <div style="margin-top:6px;font-size:13px;line-height:1.4;color:var(--cbt-text-on-light-secondary);">Phone systems, call center, and conference rooms that just work.</div>
             </div>
             <div style="font-size:11.5px;color:var(--cbt-text-on-dark-muted);font-weight:700;letter-spacing:.03em;">6 SERVICE AREAS →</div>
@@ -299,7 +280,7 @@
           <div class="{{cablingCrossSellClass}}" data-on-click="{{goToCabling}}" style="{{cablingCardStyle}}">
             <div style="display:flex;align-items:center;justify-content:space-between;">
               <div style="width:46px;height:46px;border-radius:13px;background:{{accentColor}};display:flex;align-items:center;justify-content:center;">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7L4 10a4 4 0 0 0 0 5.5l0.5 0.5a4 4 0 0 0 5.5 0L13 13"></path><path d="M17 17l3-3a4 4 0 0 0 0-5.5l-0.5-0.5a4 4 0 0 0-5.5 0L11 11"></path></svg>
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#1A2238" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7L4 10a4 4 0 0 0 0 5.5l0.5 0.5a4 4 0 0 0 5.5 0L13 13"></path><path d="M17 17l3-3a4 4 0 0 0 0-5.5l-0.5-0.5a4 4 0 0 0-5.5 0L11 11"></path></svg>
               </div>
 
               <div style="display:flex;align-items:center;gap:8px;">
@@ -314,7 +295,7 @@
               </div>
             </div>
             <div>
-              <div style="font-family:'Jost',sans-serif;font-size:19px;font-weight:700;color:var(--cbt-text-on-light-primary);">Data Cabling</div>
+              <div style="font-family:'Plus Jakarta Sans',sans-serif;font-size:19px;font-weight:700;color:var(--cbt-text-on-light-primary);">Data Cabling</div>
               <div style="margin-top:6px;font-size:13px;line-height:1.4;color:var(--cbt-text-on-light-secondary);">Structured cabling, data closets, and documentation done right.</div>
             </div>
             <div style="font-size:11.5px;color:var(--cbt-text-on-dark-muted);font-weight:700;letter-spacing:.03em;">5 SERVICE AREAS →</div>
@@ -323,7 +304,7 @@
           <div class="{{securityCrossSellClass}}" data-on-click="{{goToSecurity}}" style="{{securityCardStyle}}">
             <div style="display:flex;align-items:center;justify-content:space-between;">
               <div style="width:46px;height:46px;border-radius:13px;background:{{accentColor}};display:flex;align-items:center;justify-content:center;">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v6c0 5-3.5 7.5-7 9-3.5-1.5-7-4-7-9V6l7-3z"></path></svg>
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#1A2238" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v6c0 5-3.5 7.5-7 9-3.5-1.5-7-4-7-9V6l7-3z"></path></svg>
               </div>
 
               <div style="display:flex;align-items:center;gap:8px;">
@@ -338,7 +319,7 @@
               </div>
             </div>
             <div>
-              <div style="font-family:'Jost',sans-serif;font-size:19px;font-weight:700;color:var(--cbt-text-on-light-primary);">Premise Security</div>
+              <div style="font-family:'Plus Jakarta Sans',sans-serif;font-size:19px;font-weight:700;color:var(--cbt-text-on-light-primary);">Premise Security</div>
               <div style="margin-top:6px;font-size:13px;line-height:1.4;color:var(--cbt-text-on-light-secondary);">Cameras and access control, installed and monitored.</div>
             </div>
             <div style="font-size:11.5px;color:var(--cbt-text-on-dark-muted);font-weight:700;letter-spacing:.03em;">4 SERVICE AREAS →</div>
@@ -347,11 +328,11 @@
           <a href="call-experience.html" style="width:322px;height:206px;background:var(--cbt-card-bg);border-radius:20px;padding:24px;display:flex;flex-direction:column;justify-content:space-between;cursor:pointer;text-decoration:none;">
             <div style="display:flex;align-items:center;justify-content:space-between;">
               <div style="width:46px;height:46px;border-radius:13px;background:{{accentColor}};display:flex;align-items:center;justify-content:center;">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"></path></svg>
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#1A2238" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"></path></svg>
               </div>
             </div>
             <div>
-              <div style="font-family:'Jost',sans-serif;font-size:19px;font-weight:700;color:var(--cbt-text-on-light-primary);">Zultys Call Experience</div>
+              <div style="font-family:'Plus Jakarta Sans',sans-serif;font-size:19px;font-weight:700;color:var(--cbt-text-on-light-primary);">Zultys Call Experience</div>
               <div style="margin-top:6px;font-size:13px;line-height:1.4;color:var(--cbt-text-on-light-secondary);">Configure a Zultys phone/call-experience setup for this deal.</div>
             </div>
             <div style="font-size:11.5px;color:var(--cbt-text-on-dark-muted);font-weight:700;letter-spacing:.03em;">OPEN CONFIGURATOR →</div>
@@ -360,11 +341,11 @@
           <a href="call-experience-designer/" style="width:322px;height:206px;background:var(--cbt-card-bg);border-radius:20px;padding:24px;display:flex;flex-direction:column;justify-content:space-between;cursor:pointer;text-decoration:none;">
             <div style="display:flex;align-items:center;justify-content:space-between;">
               <div style="width:46px;height:46px;border-radius:13px;background:{{accentColor}};display:flex;align-items:center;justify-content:center;">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path><path d="M19 10v1a7 7 0 0 1-14 0v-1"></path><line x1="12" y1="18" x2="12" y2="22"></line><line x1="8" y1="22" x2="16" y2="22"></line></svg>
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#1A2238" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path><path d="M19 10v1a7 7 0 0 1-14 0v-1"></path><line x1="12" y1="18" x2="12" y2="22"></line><line x1="8" y1="22" x2="16" y2="22"></line></svg>
               </div>
             </div>
             <div>
-              <div style="font-family:'Jost',sans-serif;font-size:19px;font-weight:700;color:var(--cbt-text-on-light-primary);">Call In Experience Designer</div>
+              <div style="font-family:'Plus Jakarta Sans',sans-serif;font-size:19px;font-weight:700;color:var(--cbt-text-on-light-primary);">Call In Experience Designer</div>
               <div style="margin-top:6px;font-size:13px;line-height:1.4;color:var(--cbt-text-on-light-secondary);">Send a link for customers to record their phone system greetings.</div>
             </div>
             <div style="font-size:11.5px;color:var(--cbt-text-on-dark-muted);font-weight:700;letter-spacing:.03em;">OPEN DESIGNER →</div>
@@ -379,11 +360,11 @@
       <div class="view-pad view-enter" style="padding:36px 56px 40px;">
         <div style="display:flex;align-items:center;gap:14px;">
           <div data-on-click="{{backToSolutionsCreator}}" style="width:36px;height:36px;border-radius:999px;background:var(--cbt-bg-control-2);display:flex;align-items:center;justify-content:center;cursor:pointer;">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1A2238" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
           </div>
-          <div style="font-family:'Jost',sans-serif;font-size:25px;font-weight:700;color:var(--cbt-text-on-dark-primary);">{{currentPillar.name}}</div>
+          <div style="font-family:'Plus Jakarta Sans',sans-serif;font-size:25px;font-weight:700;color:var(--cbt-text-on-dark-primary);">{{currentPillar.name}}</div>
         </div>
-        <div style="margin-top:8px;margin-left:50px;font-size:14px;color:oklch(0.62 0.02 255);max-width:680px;">{{currentPillar.tagline}}</div>
+        <div style="margin-top:8px;margin-left:50px;font-size:14px;color:#5A6275;max-width:680px;">{{currentPillar.tagline}}</div>
 
         <div style="margin-top:26px;margin-left:50px;display:flex;flex-direction:column;gap:10px;max-width:820px;">
           <sc-for list="{{currentPillar.services}}" as="svc" hint-placeholder-count="6">
@@ -398,7 +379,7 @@
               <div style="display:flex;align-items:center;gap:12px;flex:0 0 auto;">
                 <sc-if value="{{svc.selected}}" hint-placeholder-val="{{false}}">
                   <div style="width:24px;height:24px;border-radius:999px;background:{{accentColor}};display:flex;align-items:center;justify-content:center;flex:0 0 auto;">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 12 9 18 20 6"></polyline></svg>
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#1A2238" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 12 9 18 20 6"></polyline></svg>
                   </div>
                 </sc-if>
                 <sc-if value="{{projectMode}}" hint-placeholder-val="{{false}}">
@@ -406,7 +387,7 @@
                     <svg width="15" height="15" viewBox="0 0 24 24" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5l2.9 6.1 6.6.7-4.9 4.5 1.3 6.6L12 17l-5.9 3.4 1.3-6.6-4.9-4.5 6.6-.7z"></path></svg>
                   </button>
                 </sc-if>
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="oklch(0.65 0.02 255)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 6 15 12 9 18"></polyline></svg>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#5A6275" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 6 15 12 9 18"></polyline></svg>
               </div>
             </div>
           </sc-for>
@@ -419,31 +400,31 @@
       <div class="view-pad view-enter" style="padding:36px 56px 48px;">
         <div style="display:flex;align-items:center;gap:14px;">
           <div data-on-click="{{backToPillar}}" style="width:36px;height:36px;border-radius:999px;background:var(--cbt-bg-control-2);display:flex;align-items:center;justify-content:center;cursor:pointer;">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1A2238" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
           </div>
           <div style="font-size:12px;font-weight:700;letter-spacing:.08em;color:{{accentColor}};text-transform:uppercase;">{{currentService.pillarName}}</div>
         </div>
 
         <div style="margin-left:50px;max-width:740px;">
-          <div style="font-family:'Jost',sans-serif;font-size:27px;font-weight:700;color:var(--cbt-text-on-dark-primary);margin-top:6px;">{{currentService.name}}</div>
+          <div style="font-family:'Plus Jakarta Sans',sans-serif;font-size:27px;font-weight:700;color:var(--cbt-text-on-dark-primary);margin-top:6px;">{{currentService.name}}</div>
           <div style="margin-top:10px;font-size:15px;line-height:1.55;color:var(--cbt-text-on-dark-secondary);">{{currentService.blurb}}</div>
 
           <div style="margin-top:22px;background:var(--cbt-bg-panel);border-radius:14px;padding:18px 22px;">
             <div style="font-size:11px;font-weight:700;letter-spacing:.06em;color:{{accentColor}};text-transform:uppercase;margin-bottom:7px;">CodeBlue's Approach</div>
-            <div style="font-size:13.5px;line-height:1.6;color:oklch(0.82 0.01 255);">{{currentService.methodology}}</div>
+            <div style="font-size:13.5px;line-height:1.6;color:#2C3550;">{{currentService.methodology}}</div>
           </div>
 
           <sc-if value="{{currentService.hasPresentation}}" hint-placeholder-val="{{false}}">
             <div style="margin-top:26px;">
               <div style="font-size:11px;font-weight:700;letter-spacing:.08em;color:{{accentColor}};text-transform:uppercase;">{{currentService.presentationVM.eyebrow}}</div>
-              <div style="margin-top:6px;font-family:'Jost',sans-serif;font-size:22px;font-weight:700;color:var(--cbt-text-on-dark-primary);">{{currentService.presentationVM.headline}}</div>
-              <div style="margin-top:4px;font-size:14px;color:oklch(0.72 0.02 255);">{{currentService.presentationVM.tagline}}</div>
-              <div style="margin-top:14px;font-size:13.5px;line-height:1.6;color:oklch(0.78 0.01 255);">{{currentService.presentationVM.intro}}</div>
+              <div style="margin-top:6px;font-family:'Plus Jakarta Sans',sans-serif;font-size:22px;font-weight:700;color:var(--cbt-text-on-dark-primary);">{{currentService.presentationVM.headline}}</div>
+              <div style="margin-top:4px;font-size:14px;color:#3F475C;">{{currentService.presentationVM.tagline}}</div>
+              <div style="margin-top:14px;font-size:13.5px;line-height:1.6;color:#3F475C;">{{currentService.presentationVM.intro}}</div>
               <div style="margin-top:16px;background:var(--cbt-bg-panel);border-left:3px solid {{accentColor}};border-radius:10px;padding:16px 20px;">
                 <div style="font-size:14.5px;font-style:italic;line-height:1.5;color:var(--cbt-text-on-dark-primary);">“{{currentService.presentationVM.quote}}”</div>
                 <div style="margin-top:8px;font-size:12px;color:var(--cbt-text-on-dark-tertiary);">— {{currentService.presentationVM.quoteAttribution}}</div>
               </div>
-              <div style="margin-top:14px;font-size:12.5px;line-height:1.55;color:oklch(0.62 0.02 255);">{{currentService.presentationVM.historyNote}}</div>
+              <div style="margin-top:14px;font-size:12.5px;line-height:1.55;color:#5A6275;">{{currentService.presentationVM.historyNote}}</div>
 
               <sc-for list="{{currentService.presentationVM.sections}}" as="sec" hint-placeholder-count="3">
                 <div style="margin-top:30px;">
@@ -473,7 +454,7 @@
                   <sc-if value="{{sec.isBody}}" hint-placeholder-val="{{false}}">
                     <div style="margin-top:12px;display:flex;flex-direction:column;gap:8px;max-width:640px;">
                       <sc-for list="{{sec.body}}" as="para" hint-placeholder-count="2">
-                        <div style="font-size:13.5px;line-height:1.6;color:oklch(0.78 0.01 255);">{{para.text}}</div>
+                        <div style="font-size:13.5px;line-height:1.6;color:#3F475C;">{{para.text}}</div>
                       </sc-for>
                     </div>
                   </sc-if>
@@ -493,7 +474,7 @@
                     <div style="margin-top:14px;display:flex;flex-wrap:wrap;gap:14px;">
                       <sc-for list="{{sec.rates}}" as="r" hint-placeholder-count="2">
                         <div style="width:300px;background:var(--cbt-card-bg);border-radius:14px;padding:16px 18px;">
-                          <div style="font-family:'Jost',sans-serif;font-size:19px;font-weight:700;color:var(--cbt-text-on-light-primary);">{{r.rate}}</div>
+                          <div style="font-family:'Plus Jakarta Sans',sans-serif;font-size:19px;font-weight:700;color:var(--cbt-text-on-light-primary);">{{r.rate}}</div>
                           <div style="margin-top:8px;display:flex;flex-direction:column;gap:5px;">
                             <sc-for list="{{r.terms}}" as="t" hint-placeholder-count="3">
                               <div style="font-size:12px;line-height:1.5;color:oklch(0.42 0.02 255);">• {{t.text}}</div>
@@ -581,7 +562,7 @@
                   </div>
                   <sc-for list="{{managedItVM.miDeviceRows}}" as="row" hint-placeholder-count="4">
                     <div style="background:var(--cbt-bg-panel);border-radius:12px;padding:12px 16px;display:flex;align-items:center;justify-content:space-between;">
-                      <div style="font-size:14px;color:oklch(0.85 0.01 255);font-weight:600;">{{row.label}}</div>
+                      <div style="font-size:14px;color:#2C3550;font-weight:600;">{{row.label}}</div>
                       <div style="display:flex;align-items:center;gap:14px;">
                         <button data-on-click="{{row.onDec}}" style="width:30px;height:30px;border-radius:999px;background:var(--cbt-bg-control-3);border:none;color:var(--cbt-text-on-dark-primary);font-size:17px;font-weight:700;cursor:pointer;line-height:1;">−</button>
                         <div style="min-width:26px;text-align:center;font-size:15px;font-weight:700;color:var(--cbt-text-on-dark-primary);">{{row.qty}}</div>
@@ -635,7 +616,7 @@
                     <div style="background:var(--cbt-bg-panel);border-radius:12px;padding:12px 16px;">
                       <div style="display:flex;align-items:center;justify-content:space-between;">
                         <div data-on-click="{{sw.onToggleInfo}}" style="cursor:pointer;">
-                          <div style="font-size:14px;color:oklch(0.85 0.01 255);font-weight:600;">{{sw.label}} <span style="color:var(--cbt-text-on-dark-faint);font-weight:400;">ⓘ</span></div>
+                          <div style="font-size:14px;color:#2C3550;font-weight:600;">{{sw.label}} <span style="color:var(--cbt-text-on-dark-faint);font-weight:400;">ⓘ</span></div>
                           <div style="font-size:11.5px;color:var(--cbt-text-on-dark-faint);margin-top:2px;">{{sw.rateText}}</div>
                           <sc-if value="{{sw.hasSuggestion}}" hint-placeholder-val="{{false}}">
                             <div style="font-size:11.5px;color:{{accentColor}};margin-top:2px;">{{sw.suggestion}}</div>
@@ -648,7 +629,7 @@
                         </div>
                       </div>
                       <sc-if value="{{sw.isExpanded}}" hint-placeholder-val="{{false}}">
-                        <div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--cbt-bg-control-4);font-size:12.5px;line-height:1.5;color:oklch(0.65 0.02 255);">{{sw.description}}</div>
+                        <div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--cbt-bg-control-4);font-size:12.5px;line-height:1.5;color:#5A6275;">{{sw.description}}</div>
                       </sc-if>
                     </div>
                   </sc-for>
@@ -659,7 +640,7 @@
                   <div style="background:var(--cbt-bg-panel);border-radius:12px;padding:12px 16px;">
                     <div style="display:flex;align-items:center;justify-content:space-between;">
                       <div data-on-click="{{ad.onToggleInfo}}" style="cursor:pointer;">
-                        <div style="font-size:14px;color:oklch(0.85 0.01 255);font-weight:600;">{{ad.label}} <span style="color:var(--cbt-text-on-dark-faint);font-weight:400;">ⓘ</span></div>
+                        <div style="font-size:14px;color:#2C3550;font-weight:600;">{{ad.label}} <span style="color:var(--cbt-text-on-dark-faint);font-weight:400;">ⓘ</span></div>
                         <div style="font-size:11.5px;color:var(--cbt-text-on-dark-faint);margin-top:2px;">{{ad.rateText}}</div>
                         <sc-if value="{{ad.hasSuggestion}}" hint-placeholder-val="{{false}}">
                           <div style="font-size:11.5px;color:{{accentColor}};margin-top:2px;">{{ad.suggestion}}</div>
@@ -672,7 +653,7 @@
                       </div>
                     </div>
                     <sc-if value="{{ad.isExpanded}}" hint-placeholder-val="{{false}}">
-                      <div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--cbt-bg-control-4);font-size:12.5px;line-height:1.5;color:oklch(0.65 0.02 255);">{{ad.description}}</div>
+                      <div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--cbt-bg-control-4);font-size:12.5px;line-height:1.5;color:#5A6275;">{{ad.description}}</div>
                     </sc-if>
                   </div>
                 </sc-for>
@@ -703,9 +684,9 @@
                   <div style="margin-top:4px;font-size:11.5px;color:var(--cbt-text-on-dark-faint);">Provided firewall, if selected.</div>
                 </div>
                 <div style="background:{{accentColor}};border-radius:14px;padding:16px 18px;">
-                  <div style="font-size:11px;font-weight:700;color:oklch(0.95 0.01 255);text-transform:uppercase;letter-spacing:.05em;">{{managedItVM.supportLabel}}</div>
+                  <div style="font-size:11px;font-weight:700;color:#1A2238;text-transform:uppercase;letter-spacing:.05em;">{{managedItVM.supportLabel}}</div>
                   <div style="margin-top:6px;font-size:19px;font-weight:700;color:var(--cbt-text-on-dark-primary);">{{managedItVM.supportText}}</div>
-                  <div style="margin-top:4px;font-size:11.5px;color:oklch(0.92 0.01 255);">{{managedItVM.supportSub}}</div>
+                  <div style="margin-top:4px;font-size:11.5px;color:#1A2238;">{{managedItVM.supportSub}}</div>
                 </div>
                 <div style="background:var(--cbt-card-bg);border-radius:14px;padding:16px 18px;">
                   <div style="font-size:11px;font-weight:700;color:var(--cbt-text-on-dark-faint);text-transform:uppercase;letter-spacing:.05em;">Onboarding (One-Time)</div>
@@ -735,20 +716,20 @@
               <div style="margin-top:4px;font-size:12.5px;color:var(--cbt-text-on-light-muted);">Many customers are far enough away that a one-way trip charge applies per visit — set this per deal. Carries through to the Check Out proposal.</div>
               <div style="margin-top:12px;display:flex;gap:10px;">
                 <div data-on-click="{{managedItVM.setTravelIncluded}}" style="{{managedItVM.travelIncludedStyle}}">
-                  <div style="width:16px;height:16px;border-radius:999px;border:2px solid white;display:flex;align-items:center;justify-content:center;flex:0 0 auto;">
+                  <div style="width:16px;height:16px;border-radius:999px;border:2px solid currentColor;display:flex;align-items:center;justify-content:center;flex:0 0 auto;">
                     <sc-if value="{{managedItVM.travelIsIncluded}}" hint-placeholder-val="{{true}}">
-                      <div style="width:8px;height:8px;border-radius:999px;background:white;"></div>
+                      <div style="width:8px;height:8px;border-radius:999px;background:currentColor;"></div>
                     </sc-if>
                   </div>
-                  <div style="font-weight:700;font-size:13.5px;color:white;">Travel Included</div>
+                  <div style="font-weight:700;font-size:13.5px;color:inherit;">Travel Included</div>
                 </div>
                 <div data-on-click="{{managedItVM.setTravelChargeable}}" style="{{managedItVM.travelChargeableStyle}}">
-                  <div style="width:16px;height:16px;border-radius:999px;border:2px solid white;display:flex;align-items:center;justify-content:center;flex:0 0 auto;">
+                  <div style="width:16px;height:16px;border-radius:999px;border:2px solid currentColor;display:flex;align-items:center;justify-content:center;flex:0 0 auto;">
                     <sc-if value="{{managedItVM.travelIsChargeable}}" hint-placeholder-val="{{false}}">
-                      <div style="width:8px;height:8px;border-radius:999px;background:white;"></div>
+                      <div style="width:8px;height:8px;border-radius:999px;background:currentColor;"></div>
                     </sc-if>
                   </div>
-                  <div style="font-weight:700;font-size:13.5px;color:white;">One-Way Trip Charge Applies</div>
+                  <div style="font-weight:700;font-size:13.5px;color:inherit;">One-Way Trip Charge Applies</div>
                 </div>
               </div>
 
@@ -756,7 +737,7 @@
               <div style="margin-top:4px;font-size:12.5px;color:var(--cbt-text-on-light-muted);">Feeds the old-vs-new comparison on the Check Out proposal — leave blank to skip it.</div>
               <div style="margin-top:10px;display:flex;align-items:center;gap:8px;">
                 <span style="font-size:14px;color:var(--cbt-text-on-dark-secondary);">$</span>
-                <input type="number" min="0" value="{{managedItVM.currentSpendText}}" data-on-input="{{managedItVM.onCurrentSpendInput}}" placeholder="0.00" style="width:160px;font-size:14px;padding:9px 10px;border:1px solid var(--cbt-border-control);border-radius:8px;background:var(--cbt-bg-panel);color:var(--cbt-text-on-dark-primary);font-family:'Libre Franklin',sans-serif;">
+                <input type="number" min="0" value="{{managedItVM.currentSpendText}}" data-on-input="{{managedItVM.onCurrentSpendInput}}" placeholder="0.00" style="width:160px;font-size:14px;padding:9px 10px;border:1px solid var(--cbt-border-control);border-radius:8px;background:var(--cbt-bg-panel);color:var(--cbt-text-on-dark-primary);font-family:'Inter',sans-serif;">
                 <span style="font-size:12px;color:var(--cbt-text-on-dark-muted);">/ month</span>
               </div>
 
@@ -775,14 +756,14 @@
                 </sc-if>
 
                 <sc-if value="{{managedItVM.invoiceIsBusy}}" hint-placeholder-val="{{false}}">
-                  <div style="margin-top:10px;display:flex;align-items:center;gap:8px;font-size:13px;color:oklch(0.8 0.02 255);">
+                  <div style="margin-top:10px;display:flex;align-items:center;gap:8px;font-size:13px;color:#3F475C;">
                     <span>⏳</span><span>{{managedItVM.invoiceBusyLabel}}</span>
                   </div>
                 </sc-if>
 
                 <sc-if value="{{managedItVM.invoiceIsError}}" hint-placeholder-val="{{false}}">
                   <div style="margin-top:10px;">
-                    <div style="font-size:12.5px;color:oklch(0.65 0.16 40);">{{managedItVM.invoiceErrorText}}</div>
+                    <div style="font-size:12.5px;color:#9D380B;">{{managedItVM.invoiceErrorText}}</div>
                     <button data-on-click="{{managedItVM.onInvoiceRetry}}" style="margin-top:8px;background:var(--cbt-bg-control-3);color:var(--cbt-text-on-dark-primary);border:none;font-size:12.5px;font-weight:700;padding:8px 14px;border-radius:999px;cursor:pointer;">Try Again</button>
                   </div>
                 </sc-if>
@@ -802,7 +783,7 @@
                     </sc-if>
                     <div style="margin-top:8px;">
                       <sc-for list="{{managedItVM.invoiceLineItems}}" as="li" hint-placeholder-count="3">
-                        <div style="display:flex;justify-content:space-between;font-size:12.5px;color:oklch(0.8 0.02 255);padding:3px 0;">
+                        <div style="display:flex;justify-content:space-between;font-size:12.5px;color:#3F475C;padding:3px 0;">
                           <span>{{li.labelText}}</span><span>{{li.amountText}}</span>
                         </div>
                       </sc-for>
@@ -826,7 +807,7 @@
               <div style="margin-top:22px;">
                 <div style="font-size:12.5px;font-weight:700;color:var(--cbt-text-on-dark-primary);text-transform:uppercase;letter-spacing:.05em;">Rep Notes <span style="font-weight:400;text-transform:none;color:var(--cbt-text-on-dark-muted);">(optional — visible to the inside rep fulfilling this)</span></div>
                 <div style="margin-top:10px;position:relative;">
-                  <textarea value="{{managedItVM.noteText}}" data-on-input="{{managedItVM.onNoteInput}}" rows="3" placeholder="Type or dictate notes for this service — configuration details, site conditions, customer asks…" style="width:100%;box-sizing:border-box;resize:vertical;font-family:'Libre Franklin',sans-serif;font-size:13.5px;line-height:1.5;color:var(--cbt-text-on-dark-primary);background:var(--cbt-bg-panel);border:1px solid var(--cbt-border-control);border-radius:12px;padding:12px 44px 12px 14px;"></textarea>
+                  <textarea value="{{managedItVM.noteText}}" data-on-input="{{managedItVM.onNoteInput}}" rows="3" placeholder="Type or dictate notes for this service — configuration details, site conditions, customer asks…" style="width:100%;box-sizing:border-box;resize:vertical;font-family:'Inter',sans-serif;font-size:13.5px;line-height:1.5;color:var(--cbt-text-on-dark-primary);background:var(--cbt-bg-panel);border:1px solid var(--cbt-border-control);border-radius:12px;padding:12px 44px 12px 14px;"></textarea>
                   <sc-if value="{{managedItVM.noteVoiceSupported}}" hint-placeholder-val="{{false}}">
                     <button data-on-click="{{managedItVM.onNoteVoiceClick}}" aria-label="Dictate notes" style="{{managedItVM.noteVoiceBtnStyle}}">
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"></rect><path d="M5 10a7 7 0 0 0 14 0"></path><line x1="12" y1="19" x2="12" y2="22"></line></svg>
@@ -861,7 +842,7 @@
               </div>
 
               <div style="margin-top:20px;background:{{accentColor}};border-radius:14px;padding:16px 18px;">
-                <div style="font-size:11px;font-weight:700;color:oklch(0.95 0.01 255);text-transform:uppercase;letter-spacing:.05em;">Monthly Investment</div>
+                <div style="font-size:11px;font-weight:700;color:#1A2238;text-transform:uppercase;letter-spacing:.05em;">Monthly Investment</div>
                 <div style="margin-top:6px;font-size:19px;font-weight:700;color:var(--cbt-text-on-dark-primary);">{{vcioVM.priceText}}</div>
               </div>
 
@@ -878,7 +859,7 @@
               <div style="margin-top:22px;">
                 <div style="font-size:12.5px;font-weight:700;color:var(--cbt-text-on-dark-primary);text-transform:uppercase;letter-spacing:.05em;">Rep Notes <span style="font-weight:400;text-transform:none;color:var(--cbt-text-on-dark-muted);">(optional — visible to the inside rep fulfilling this)</span></div>
                 <div style="margin-top:10px;position:relative;">
-                  <textarea value="{{vcioVM.noteText}}" data-on-input="{{vcioVM.onNoteInput}}" rows="3" placeholder="Type or dictate notes for this service — configuration details, site conditions, customer asks…" style="width:100%;box-sizing:border-box;resize:vertical;font-family:'Libre Franklin',sans-serif;font-size:13.5px;line-height:1.5;color:var(--cbt-text-on-dark-primary);background:var(--cbt-bg-panel);border:1px solid var(--cbt-border-control);border-radius:12px;padding:12px 44px 12px 14px;"></textarea>
+                  <textarea value="{{vcioVM.noteText}}" data-on-input="{{vcioVM.onNoteInput}}" rows="3" placeholder="Type or dictate notes for this service — configuration details, site conditions, customer asks…" style="width:100%;box-sizing:border-box;resize:vertical;font-family:'Inter',sans-serif;font-size:13.5px;line-height:1.5;color:var(--cbt-text-on-dark-primary);background:var(--cbt-bg-panel);border:1px solid var(--cbt-border-control);border-radius:12px;padding:12px 44px 12px 14px;"></textarea>
                   <sc-if value="{{vcioVM.noteVoiceSupported}}" hint-placeholder-val="{{false}}">
                     <button data-on-click="{{vcioVM.onNoteVoiceClick}}" aria-label="Dictate notes" style="{{vcioVM.noteVoiceBtnStyle}}">
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"></rect><path d="M5 10a7 7 0 0 0 14 0"></path><line x1="12" y1="19" x2="12" y2="22"></line></svg>
@@ -943,19 +924,19 @@
       <div class="view-pad view-enter" style="padding:36px 56px 48px;">
         <div style="display:flex;align-items:center;gap:14px;">
           <div data-on-click="{{currentCategory.backToService}}" style="width:36px;height:36px;border-radius:999px;background:var(--cbt-bg-control-2);display:flex;align-items:center;justify-content:center;cursor:pointer;">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1A2238" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
           </div>
           <div style="font-size:12px;font-weight:700;letter-spacing:.08em;color:{{accentColor}};text-transform:uppercase;">{{currentCategory.pillarName}} / {{currentCategory.serviceName}}</div>
         </div>
         <div style="margin-left:50px;max-width:740px;">
-          <div style="font-family:'Jost',sans-serif;font-size:27px;font-weight:700;color:var(--cbt-text-on-dark-primary);margin-top:6px;">{{currentCategory.name}}</div>
+          <div style="font-family:'Plus Jakarta Sans',sans-serif;font-size:27px;font-weight:700;color:var(--cbt-text-on-dark-primary);margin-top:6px;">{{currentCategory.name}}</div>
           <div style="margin-top:10px;font-size:15px;line-height:1.55;color:var(--cbt-text-on-dark-secondary);">{{currentCategory.blurb}}</div>
 
           <sc-if value="{{currentCategory.hasDeviceCountFeature}}" hint-placeholder-val="{{false}}">
             <div style="margin-top:24px;background:var(--cbt-bg-panel);border:1px solid var(--cbt-bg-control-5);border-radius:14px;padding:16px 20px;display:flex;align-items:center;justify-content:space-between;gap:16px;">
               <div>
                 <div style="font-weight:700;font-size:14.5px;color:var(--cbt-text-on-dark-primary);">{{currentCategory.deviceCountLabel}}</div>
-                <div style="margin-top:4px;font-size:12px;line-height:1.5;color:oklch(0.62 0.02 255);">Adjusts Remote Access Agent, Patch Management, and Guardz by the same amount — fine-tune any product below afterward as needed.</div>
+                <div style="margin-top:4px;font-size:12px;line-height:1.5;color:#5A6275;">Adjusts Remote Access Agent, Patch Management, and Guardz by the same amount — fine-tune any product below afterward as needed.</div>
               </div>
               <div style="display:flex;align-items:center;gap:14px;flex:0 0 auto;">
                 <button data-on-click="{{currentCategory.onDecDeviceCount}}" style="width:32px;height:32px;border-radius:999px;background:var(--cbt-bg-control-4);border:none;color:var(--cbt-text-on-dark-primary);font-size:18px;font-weight:700;cursor:pointer;line-height:1;">−</button>
@@ -1027,7 +1008,7 @@
               <sc-if value="{{currentCategory.hasSelections}}" hint-placeholder-val="{{false}}">
                 <div style="margin-top:20px;display:flex;gap:12px;">
                   <div style="flex:1;background:{{accentColor}};border-radius:14px;padding:16px 18px;">
-                    <div style="font-size:11px;font-weight:700;color:oklch(0.95 0.01 255);text-transform:uppercase;letter-spacing:.05em;">Monthly Total</div>
+                    <div style="font-size:11px;font-weight:700;color:#1A2238;text-transform:uppercase;letter-spacing:.05em;">Monthly Total</div>
                     <div style="margin-top:6px;font-size:19px;font-weight:700;color:var(--cbt-text-on-dark-primary);">{{currentCategory.totalText}}</div>
                   </div>
                   <sc-if value="{{currentCategory.hasOnboarding}}" hint-placeholder-val="{{false}}">
@@ -1271,7 +1252,7 @@
             <div style="margin-top:22px;">
               <div style="font-size:12.5px;font-weight:700;color:var(--cbt-text-on-dark-primary);text-transform:uppercase;letter-spacing:.05em;">Rep Notes <span style="font-weight:400;text-transform:none;color:var(--cbt-text-on-dark-muted);">(optional — visible to the inside rep fulfilling this)</span></div>
               <div style="margin-top:10px;position:relative;">
-                <textarea value="{{currentCategory.noteText}}" data-on-input="{{currentCategory.onNoteInput}}" rows="3" placeholder="Type or dictate notes for this product or service — configuration details, site conditions, customer asks…" style="width:100%;box-sizing:border-box;resize:vertical;font-family:'Libre Franklin',sans-serif;font-size:13.5px;line-height:1.5;color:var(--cbt-text-on-dark-primary);background:var(--cbt-bg-panel);border:1px solid var(--cbt-border-control);border-radius:12px;padding:12px 44px 12px 14px;"></textarea>
+                <textarea value="{{currentCategory.noteText}}" data-on-input="{{currentCategory.onNoteInput}}" rows="3" placeholder="Type or dictate notes for this product or service — configuration details, site conditions, customer asks…" style="width:100%;box-sizing:border-box;resize:vertical;font-family:'Inter',sans-serif;font-size:13.5px;line-height:1.5;color:var(--cbt-text-on-dark-primary);background:var(--cbt-bg-panel);border:1px solid var(--cbt-border-control);border-radius:12px;padding:12px 44px 12px 14px;"></textarea>
                 <sc-if value="{{currentCategory.noteVoiceSupported}}" hint-placeholder-val="{{false}}">
                   <button data-on-click="{{currentCategory.onNoteVoiceClick}}" aria-label="Dictate notes" style="{{currentCategory.noteVoiceBtnStyle}}">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"></rect><path d="M5 10a7 7 0 0 0 14 0"></path><line x1="12" y1="19" x2="12" y2="22"></line></svg>
@@ -1317,7 +1298,7 @@
               <div style="margin-top:22px;">
                 <div style="font-size:12.5px;font-weight:700;color:var(--cbt-text-on-dark-primary);text-transform:uppercase;letter-spacing:.05em;">Rep Notes <span style="font-weight:400;text-transform:none;color:var(--cbt-text-on-dark-muted);">(optional — visible to the inside rep fulfilling this)</span></div>
                 <div style="margin-top:10px;position:relative;">
-                  <textarea value="{{currentCategory.noteText}}" data-on-input="{{currentCategory.onNoteInput}}" rows="3" placeholder="Type or dictate notes for this product or service — configuration details, site conditions, customer asks…" style="width:100%;box-sizing:border-box;resize:vertical;font-family:'Libre Franklin',sans-serif;font-size:13.5px;line-height:1.5;color:var(--cbt-text-on-dark-primary);background:var(--cbt-bg-panel);border:1px solid var(--cbt-border-control);border-radius:12px;padding:12px 44px 12px 14px;"></textarea>
+                  <textarea value="{{currentCategory.noteText}}" data-on-input="{{currentCategory.onNoteInput}}" rows="3" placeholder="Type or dictate notes for this product or service — configuration details, site conditions, customer asks…" style="width:100%;box-sizing:border-box;resize:vertical;font-family:'Inter',sans-serif;font-size:13.5px;line-height:1.5;color:var(--cbt-text-on-dark-primary);background:var(--cbt-bg-panel);border:1px solid var(--cbt-border-control);border-radius:12px;padding:12px 44px 12px 14px;"></textarea>
                   <sc-if value="{{currentCategory.noteVoiceSupported}}" hint-placeholder-val="{{false}}">
                     <button data-on-click="{{currentCategory.onNoteVoiceClick}}" aria-label="Dictate notes" style="{{currentCategory.noteVoiceBtnStyle}}">
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"></rect><path d="M5 10a7 7 0 0 0 14 0"></path><line x1="12" y1="19" x2="12" y2="22"></line></svg>
@@ -1341,7 +1322,7 @@
     <sc-if value="{{isSummary}}" hint-placeholder-val="{{false}}">
       <div class="summary-print-area view-pad view-enter" style="padding:36px 56px 48px;max-width:800px;">
         <div style="display:flex;align-items:center;justify-content:space-between;">
-          <div style="font-family:'Jost',sans-serif;font-size:27px;font-weight:700;color:var(--cbt-text-on-dark-primary);">Your Solution</div>
+          <div style="font-family:'Plus Jakarta Sans',sans-serif;font-size:27px;font-weight:700;color:var(--cbt-text-on-dark-primary);">Your Solution</div>
           <button data-on-click="{{closeSummary}}" style="background:var(--cbt-bg-control-2);border:1px solid var(--cbt-border-control);color:var(--cbt-text-on-dark-primary);font-size:13.5px;font-weight:600;padding:9px 18px;border-radius:999px;cursor:pointer;">Close</button>
         </div>
         <div style="margin-top:14px;background:white;border-radius:12px;padding:10px 16px;display:inline-block;">
@@ -1399,7 +1380,7 @@
                     <div style="background:var(--cbt-card-bg);border-radius:12px;padding:13px 16px;margin-bottom:7px;display:flex;align-items:center;justify-content:space-between;gap:12px;">
                       <div style="cursor:pointer;flex:1;min-width:0;" data-on-click="{{it.onFocus}}">
                         <div style="font-weight:700;font-size:14px;color:var(--cbt-text-on-light-primary);">{{it.serviceName}}</div>
-                        <div style="font-size:12.5px;color:oklch(0.55 0.1 85);font-weight:600;margin-top:2px;">{{it.optionLabel}}</div>
+                        <div style="font-size:12.5px;color:#7D5E07;font-weight:600;margin-top:2px;">{{it.optionLabel}}</div>
                       </div>
                       <button data-on-click="{{it.onRemove}}" style="background:none;border:none;color:var(--cbt-text-on-dark-muted);font-size:12.5px;font-weight:600;cursor:pointer;padding:6px 8px;flex:0 0 auto;">Remove</button>
                     </div>
@@ -1524,12 +1505,12 @@
               </div>
             </div>
             <div style="margin-top:10px;background:{{accentColor}};border-radius:14px;padding:16px 18px;">
-              <div style="font-size:11px;font-weight:700;color:oklch(0.95 0.01 255);text-transform:uppercase;letter-spacing:.05em;">Estimated Scope of Work / Labor Total</div>
+              <div style="font-size:11px;font-weight:700;color:#1A2238;text-transform:uppercase;letter-spacing:.05em;">Estimated Scope of Work / Labor Total</div>
               <div style="margin-top:6px;font-size:19px;font-weight:700;color:var(--cbt-text-on-dark-primary);">{{scopeGrandTotalText}}</div>
             </div>
           </sc-if>
           <div style="margin-top:12px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
-            <input value="{{customerEmail}}" data-on-input="{{onCustomerEmailInput}}" placeholder="Customer email (optional)" style="flex:1;min-width:220px;font-size:13.5px;padding:10px 12px;border:1px solid var(--cbt-bg-control-5);border-radius:8px;background:var(--cbt-bg-panel);color:var(--cbt-text-on-dark-primary);font-family:'Libre Franklin',sans-serif;">
+            <input value="{{customerEmail}}" data-on-input="{{onCustomerEmailInput}}" placeholder="Customer email (optional)" style="flex:1;min-width:220px;font-size:13.5px;padding:10px 12px;border:1px solid var(--cbt-bg-control-5);border-radius:8px;background:var(--cbt-bg-panel);color:var(--cbt-text-on-dark-primary);font-family:'Inter',sans-serif;">
             <button data-on-click="{{onSendQuoteEmail}}" style="background:var(--cbt-success-text);border:none;color:white;font-size:13.5px;font-weight:700;padding:11px 20px;border-radius:999px;cursor:pointer;">{{sendQuoteLabel}}</button>
             <button data-on-click="{{onPrintQuote}}" style="background:var(--cbt-bg-control-2);border:1px solid var(--cbt-border-control);color:var(--cbt-text-on-dark-primary);font-size:13.5px;font-weight:700;padding:11px 20px;border-radius:999px;cursor:pointer;">Print Quote</button>
             <button data-on-click="{{onOpenInsideSales}}" style="background:var(--cbt-purple-inside-sales);border:none;color:white;font-size:13.5px;font-weight:700;padding:11px 20px;border-radius:999px;cursor:pointer;">Send to Inside Sales</button>
@@ -1549,10 +1530,10 @@
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="{{accentColor}}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v6c0 5-3.5 7.5-7 9-3.5-1.5-7-4-7-9V6l7-3z"></path></svg>
                   <div style="font-weight:700;font-size:14.5px;color:var(--cbt-text-on-dark-primary);">Risk Reduced</div>
                 </div>
-                <div style="margin-top:8px;font-size:12.5px;color:oklch(0.62 0.02 255);">Fewer blind spots, fewer surprises.</div>
+                <div style="margin-top:8px;font-size:12.5px;color:#5A6275;">Fewer blind spots, fewer surprises.</div>
                 <div style="margin-top:10px;display:flex;flex-direction:column;gap:5px;">
                   <sc-for list="{{riskItems}}" as="line" hint-placeholder-count="2">
-                    <div style="font-size:13px;color:oklch(0.85 0.01 255);">— {{line.text}}</div>
+                    <div style="font-size:13px;color:#2C3550;">— {{line.text}}</div>
                   </sc-for>
                 </div>
               </div>
@@ -1563,10 +1544,10 @@
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="{{accentColor}}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="13 2 4 14 12 14 11 22 20 10 12 10 13 2"></polyline></svg>
                   <div style="font-weight:700;font-size:14.5px;color:var(--cbt-text-on-dark-primary);">Uptime Gained</div>
                 </div>
-                <div style="margin-top:8px;font-size:12.5px;color:oklch(0.62 0.02 255);">Less downtime, faster recovery when something breaks.</div>
+                <div style="margin-top:8px;font-size:12.5px;color:#5A6275;">Less downtime, faster recovery when something breaks.</div>
                 <div style="margin-top:10px;display:flex;flex-direction:column;gap:5px;">
                   <sc-for list="{{uptimeItems}}" as="line" hint-placeholder-count="2">
-                    <div style="font-size:13px;color:oklch(0.85 0.01 255);">— {{line.text}}</div>
+                    <div style="font-size:13px;color:#2C3550;">— {{line.text}}</div>
                   </sc-for>
                 </div>
               </div>
@@ -1577,10 +1558,10 @@
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="{{accentColor}}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M9 15.5s1 1.5 3 1.5 3-1 3-2-1-1.5-3-2-3-1-3-2 1-2 3-2 3 1.5 3 1.5"></path></svg>
                   <div style="font-weight:700;font-size:14.5px;color:var(--cbt-text-on-dark-primary);">Cost Avoided</div>
                 </div>
-                <div style="margin-top:8px;font-size:12.5px;color:oklch(0.62 0.02 255);">Spend redirected from firefighting to the business.</div>
+                <div style="margin-top:8px;font-size:12.5px;color:#5A6275;">Spend redirected from firefighting to the business.</div>
                 <div style="margin-top:10px;display:flex;flex-direction:column;gap:5px;">
                   <sc-for list="{{costItems}}" as="line" hint-placeholder-count="2">
-                    <div style="font-size:13px;color:oklch(0.85 0.01 255);">— {{line.text}}</div>
+                    <div style="font-size:13px;color:#2C3550;">— {{line.text}}</div>
                   </sc-for>
                 </div>
               </div>
@@ -1591,7 +1572,7 @@
             <sc-if value="{{showCheckoutButton}}" hint-placeholder-val="{{false}}">
               <button data-on-click="{{openCheckout}}" style="background:{{accentColor}};color:white;border:none;font-size:13.5px;font-weight:700;padding:10px 20px;border-radius:999px;cursor:pointer;">Check Out — PeopleFirst Proposal →</button>
             </sc-if>
-            <button data-on-click="{{resetAll}}" style="background:none;border:1px solid oklch(0.35 0.03 255);color:oklch(0.65 0.02 255);font-size:13px;font-weight:600;padding:10px 18px;border-radius:999px;cursor:pointer;">Start Over</button>
+            <button data-on-click="{{resetAll}}" style="background:none;border:1px solid #D6DCE7;color:#5A6275;font-size:13px;font-weight:600;padding:10px 18px;border-radius:999px;cursor:pointer;">Start Over</button>
           </div>
         </sc-if>
 
@@ -1605,7 +1586,7 @@
     <sc-if value="{{isCheckout}}" hint-placeholder-val="{{false}}">
       <div class="checkout-print-area view-pad view-enter" style="padding:36px 56px 48px;max-width:800px;">
         <div style="display:flex;align-items:center;justify-content:space-between;">
-          <div style="font-family:'Jost',sans-serif;font-size:27px;font-weight:700;color:var(--cbt-text-on-dark-primary);">PeopleFirst Check Out</div>
+          <div style="font-family:'Plus Jakarta Sans',sans-serif;font-size:27px;font-weight:700;color:var(--cbt-text-on-dark-primary);">PeopleFirst Check Out</div>
           <button data-on-click="{{checkoutVM.backToSummary}}" style="background:var(--cbt-bg-control-2);border:1px solid var(--cbt-border-control);color:var(--cbt-text-on-dark-primary);font-size:13.5px;font-weight:600;padding:9px 18px;border-radius:999px;cursor:pointer;">← Back to Solution</button>
         </div>
         <div style="margin-top:4px;font-size:12.5px;color:var(--cbt-text-on-dark-muted);">A printer-friendly proposal, built live from what's been added to the Solution — ready to walk through at a second meeting.</div>
@@ -1614,7 +1595,7 @@
 
           <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:20px;flex-wrap:wrap;">
             <div>
-              <div style="font-family:'Jost',sans-serif;font-size:26px;font-weight:700;color:var(--cbt-purple-peoplefirst);">PeopleFirst Support</div>
+              <div style="font-family:'Plus Jakarta Sans',sans-serif;font-size:26px;font-weight:700;color:var(--cbt-purple-peoplefirst);">PeopleFirst Support</div>
               <div style="font-size:13px;color:var(--cbt-text-on-light-secondary);margin-top:2px;">Proposal prepared {{checkoutVM.dateText}}</div>
             </div>
             <img src="{{logoColor}}" alt="CodeBlue Technology" style="height:48px;width:auto;object-fit:contain;" />
@@ -1623,21 +1604,21 @@
           <div style="margin-top:20px;display:flex;gap:16px;flex-wrap:wrap;">
             <div style="flex:1;min-width:220px;">
               <div style="font-size:10.5px;font-weight:700;color:var(--cbt-text-on-dark-faint);text-transform:uppercase;letter-spacing:.05em;">Company Name</div>
-              <input value="{{checkoutVM.companyName}}" data-on-input="{{checkoutVM.onCompanyNameInput}}" placeholder="Customer company name" style="margin-top:5px;width:100%;font-size:14px;padding:8px 10px;border:1px solid oklch(0.85 0.006 255);border-radius:8px;font-family:'Libre Franklin',sans-serif;">
+              <input value="{{checkoutVM.companyName}}" data-on-input="{{checkoutVM.onCompanyNameInput}}" placeholder="Customer company name" style="margin-top:5px;width:100%;font-size:14px;padding:8px 10px;border:1px solid oklch(0.85 0.006 255);border-radius:8px;font-family:'Inter',sans-serif;">
             </div>
             <div style="flex:1;min-width:220px;">
               <div style="font-size:10.5px;font-weight:700;color:var(--cbt-text-on-dark-faint);text-transform:uppercase;letter-spacing:.05em;">Site Address</div>
-              <input value="{{checkoutVM.siteAddress}}" data-on-input="{{checkoutVM.onSiteAddressInput}}" placeholder="Site address" style="margin-top:5px;width:100%;font-size:14px;padding:8px 10px;border:1px solid oklch(0.85 0.006 255);border-radius:8px;font-family:'Libre Franklin',sans-serif;">
+              <input value="{{checkoutVM.siteAddress}}" data-on-input="{{checkoutVM.onSiteAddressInput}}" placeholder="Site address" style="margin-top:5px;width:100%;font-size:14px;padding:8px 10px;border:1px solid oklch(0.85 0.006 255);border-radius:8px;font-family:'Inter',sans-serif;">
             </div>
           </div>
 
           <div style="margin-top:26px;padding-top:20px;border-top:1px solid var(--cbt-card-border);">
-            <div style="font-family:'Jost',sans-serif;font-size:18px;font-weight:700;">Personalized Support</div>
+            <div style="font-family:'Plus Jakarta Sans',sans-serif;font-size:18px;font-weight:700;">Personalized Support</div>
             <div style="margin-top:8px;font-size:13.5px;line-height:1.6;color:oklch(0.35 0.02 255);">CodeBlue's PeopleFirst support program takes care of your team, no matter the nature of the issue — technology touches most of the workday, and this program lends support to the issues that affect production the most. The plan below includes maintenance, support, and service across every area of the business, sized to what's actually been selected for this deal.</div>
           </div>
 
           <div style="margin-top:26px;padding-top:20px;border-top:1px solid var(--cbt-card-border);">
-            <div style="font-family:'Jost',sans-serif;font-size:18px;font-weight:700;">What Each Member Receives</div>
+            <div style="font-family:'Plus Jakarta Sans',sans-serif;font-size:18px;font-weight:700;">What Each Member Receives</div>
             <div style="margin-top:6px;font-size:13px;color:var(--cbt-text-on-dark-faint);">Admin Staff Support — {{checkoutVM.membersText}} Users covered, full support and maintenance for every listed device.</div>
             <div style="margin-top:12px;display:flex;flex-direction:column;gap:8px;">
               <sc-for list="{{checkoutVM.memberBullets}}" as="mb" hint-placeholder-count="8">
@@ -1650,7 +1631,7 @@
           </div>
 
           <div style="margin-top:26px;padding-top:20px;border-top:1px solid var(--cbt-card-border);">
-            <div style="font-family:'Jost',sans-serif;font-size:18px;font-weight:700;">Coverage in Detail</div>
+            <div style="font-family:'Plus Jakarta Sans',sans-serif;font-size:18px;font-weight:700;">Coverage in Detail</div>
             <div style="margin-top:6px;font-size:13px;color:var(--cbt-text-on-dark-faint);">What each area of coverage above actually means, section by section.</div>
             <sc-for list="{{checkoutVM.coverageGroups}}" as="cg" hint-placeholder-count="8">
               <div style="margin-top:16px;font-size:13.5px;font-weight:700;color:var(--cbt-text-on-light-primary);">{{cg.groupName}}</div>
@@ -1664,7 +1645,7 @@
 
           <sc-if value="{{checkoutVM.hasSelectedExtras}}" hint-placeholder-val="{{false}}">
             <div style="margin-top:26px;padding-top:20px;border-top:1px solid var(--cbt-card-border);">
-              <div style="font-family:'Jost',sans-serif;font-size:18px;font-weight:700;">Additional Protection Selected for This Deal</div>
+              <div style="font-family:'Plus Jakarta Sans',sans-serif;font-size:18px;font-weight:700;">Additional Protection Selected for This Deal</div>
               <div style="margin-top:6px;font-size:13px;color:var(--cbt-text-on-dark-faint);">Optional protections beyond the baseline plan, added specifically for this proposal.</div>
               <div style="margin-top:12px;display:flex;flex-direction:column;gap:8px;">
                 <sc-for list="{{checkoutVM.selectedExtras}}" as="se" hint-placeholder-count="4">
@@ -1678,7 +1659,7 @@
           </sc-if>
 
           <div style="margin-top:26px;padding-top:20px;border-top:1px solid var(--cbt-card-border);">
-            <div style="font-family:'Jost',sans-serif;font-size:18px;font-weight:700;">What's Not Included <span style="font-weight:400;font-size:12px;color:var(--cbt-text-on-dark-faint);">(available separately, on request)</span></div>
+            <div style="font-family:'Plus Jakarta Sans',sans-serif;font-size:18px;font-weight:700;">What's Not Included <span style="font-weight:400;font-size:12px;color:var(--cbt-text-on-dark-faint);">(available separately, on request)</span></div>
             <div style="margin-top:6px;font-size:13px;color:var(--cbt-text-on-dark-faint);">So it's clear what's covered above versus what would need to be added.</div>
             <sc-if value="{{checkoutVM.hasNotIncludedItems}}" hint-placeholder-val="{{false}}">
               <div style="margin-top:12px;display:flex;flex-direction:column;gap:8px;">
@@ -1694,7 +1675,7 @@
 
           <sc-if value="{{checkoutVM.hasDeviceLines}}" hint-placeholder-val="{{false}}">
             <div style="margin-top:26px;padding-top:20px;border-top:1px solid var(--cbt-card-border);">
-              <div style="font-family:'Jost',sans-serif;font-size:18px;font-weight:700;">Devices Covered</div>
+              <div style="font-family:'Plus Jakarta Sans',sans-serif;font-size:18px;font-weight:700;">Devices Covered</div>
               <div style="margin-top:10px;display:flex;flex-wrap:wrap;gap:8px;">
                 <sc-for list="{{checkoutVM.deviceLines}}" as="dl" hint-placeholder-count="4">
                   <div style="background:var(--cbt-card-bg-alt);border-radius:999px;padding:7px 14px;font-size:12.5px;font-weight:600;">{{dl.label}}: {{dl.qtyText}}</div>
@@ -1704,7 +1685,7 @@
           </sc-if>
 
           <div style="margin-top:26px;padding-top:20px;border-top:1px solid var(--cbt-card-border);">
-            <div style="font-family:'Jost',sans-serif;font-size:18px;font-weight:700;">Solution Details <span style="font-weight:400;font-size:12px;color:var(--cbt-text-on-dark-faint);">({{checkoutVM.totalItemCount}} line items across the Solution)</span></div>
+            <div style="font-family:'Plus Jakarta Sans',sans-serif;font-size:18px;font-weight:700;">Solution Details <span style="font-weight:400;font-size:12px;color:var(--cbt-text-on-dark-faint);">({{checkoutVM.totalItemCount}} line items across the Solution)</span></div>
             <sc-if value="{{checkoutVM.hasSolutionItems}}" hint-placeholder-val="{{false}}">
               <div style="margin-top:10px;">
                 <sc-for list="{{checkoutVM.solutionGroups}}" as="grp" hint-placeholder-count="2">
@@ -1756,12 +1737,12 @@
           </div>
 
           <div style="margin-top:26px;padding-top:20px;border-top:1px solid var(--cbt-card-border);">
-            <div style="font-family:'Jost',sans-serif;font-size:18px;font-weight:700;">How to Engage</div>
+            <div style="font-family:'Plus Jakarta Sans',sans-serif;font-size:18px;font-weight:700;">How to Engage</div>
             <div style="margin-top:10px;font-size:13px;line-height:1.6;color:oklch(0.35 0.02 255);">Every member gets access to CodeBlue's live help desk and customer portal for tracking tickets, invoices, and agreements. <b>Phone:</b> (804) 521-7660 &nbsp;·&nbsp; <b>Email:</b> Service@codebluetechnology.com — both create a tracked case with status updates until resolution.</div>
           </div>
 
           <div style="margin-top:26px;padding-top:20px;border-top:1px solid var(--cbt-card-border);">
-            <div style="font-family:'Jost',sans-serif;font-size:18px;font-weight:700;">Investment Summary</div>
+            <div style="font-family:'Plus Jakarta Sans',sans-serif;font-size:18px;font-weight:700;">Investment Summary</div>
             <div style="margin-top:6px;font-size:13px;color:var(--cbt-text-on-dark-faint);">Everything above, priced.</div>
             <div style="margin-top:14px;display:flex;gap:12px;flex-wrap:wrap;">
               <div style="flex:1;min-width:150px;background:var(--cbt-card-bg-alt);border-radius:12px;padding:14px 16px;">
@@ -1781,11 +1762,11 @@
                 </sc-if>
               </div>
               <div style="flex:1;min-width:150px;background:var(--cbt-purple-peoplefirst);border-radius:12px;padding:14px 16px;">
-                <div style="font-size:10.5px;font-weight:700;color:oklch(0.75 0.06 265);text-transform:uppercase;letter-spacing:.05em;">Total Monthly Investment</div>
+                <div style="font-size:10.5px;font-weight:700;color:#2F5BB8;text-transform:uppercase;letter-spacing:.05em;">Total Monthly Investment</div>
                 <div style="margin-top:6px;font-size:19px;font-weight:700;color:var(--cbt-text-on-dark-primary);">{{checkoutVM.newMonthlyTotalText}}</div>
-                <div style="margin-top:2px;font-size:11.5px;color:oklch(0.8 0.04 265);">+ {{checkoutVM.onboardingTotalText}} onboarding</div>
+                <div style="margin-top:2px;font-size:11.5px;color:#3F475C;">+ {{checkoutVM.onboardingTotalText}} onboarding</div>
                 <sc-if value="{{checkoutVM.hasOnboardingDiscount}}" hint-placeholder-val="{{false}}">
-                  <div style="margin-top:2px;font-size:11.5px;color:oklch(0.85 0.08 155);">{{checkoutVM.onboardingDiscountText}}</div>
+                  <div style="margin-top:2px;font-size:11.5px;color:#236E44;">{{checkoutVM.onboardingDiscountText}}</div>
                 </sc-if>
               </div>
               <sc-if value="{{checkoutVM.hasScopeGrandTotal}}" hint-placeholder-val="{{false}}">
@@ -1800,7 +1781,7 @@
 
           <sc-if value="{{checkoutVM.showOldVsNew}}" hint-placeholder-val="{{false}}">
             <div style="margin-top:26px;padding-top:20px;border-top:1px solid var(--cbt-card-border);">
-              <div style="font-family:'Jost',sans-serif;font-size:18px;font-weight:700;">Old vs. New Monthly Investment</div>
+              <div style="font-family:'Plus Jakarta Sans',sans-serif;font-size:18px;font-weight:700;">Old vs. New Monthly Investment</div>
               <div style="margin-top:6px;font-size:13px;color:var(--cbt-text-on-dark-faint);">What the customer reported spending on IT support today, compared to this proposal.</div>
 
               <sc-if value="{{checkoutVM.hasInvoiceBreakdown}}" hint-placeholder-val="{{false}}">
@@ -1871,7 +1852,7 @@
           </sc-if>
 
           <div style="margin-top:26px;padding-top:20px;border-top:1px solid var(--cbt-card-border);">
-            <div style="font-family:'Jost',sans-serif;font-size:18px;font-weight:700;">Acceptance</div>
+            <div style="font-family:'Plus Jakarta Sans',sans-serif;font-size:18px;font-weight:700;">Acceptance</div>
             <div style="margin-top:8px;font-size:12px;line-height:1.6;color:var(--cbt-text-on-light-secondary);">This proposal, together with CodeBlue's Master Services Agreement and applicable Service Attachments (available at codebluetechnology.com/legal), forms the full Agreement between CodeBlue Technology and the customer identified above once accepted.</div>
             <div style="margin-top:30px;display:flex;gap:40px;">
               <div style="flex:1;">
@@ -1893,10 +1874,10 @@
        imagePreview root state (see Component.openImagePreview in app.js).
        Dismiss by tapping the dim backdrop or the close button. -->
   <sc-if value="{{imagePreview.isOpen}}" hint-placeholder-val="{{false}}">
-    <div class="modal-backdrop-enter" data-on-click="{{imagePreview.onClose}}" style="position:fixed;inset:0;background:rgba(8,12,22,0.82);z-index:1000;display:flex;align-items:center;justify-content:center;padding:40px;">
+    <div class="modal-backdrop-enter" data-on-click="{{imagePreview.onClose}}" style="position:fixed;inset:0;background:rgba(26, 34, 56, 0.5);z-index:1000;display:flex;align-items:center;justify-content:center;padding:40px;">
       <div class="modal-panel-enter" data-on-click="{{imagePreview.onStop}}" style="position:relative;max-width:min(640px, 90vw);max-height:90vh;display:flex;flex-direction:column;align-items:center;">
-        <button data-on-click="{{imagePreview.onClose}}" aria-label="Close preview" style="position:absolute;top:-14px;right:-14px;width:34px;height:34px;border-radius:999px;background:white;border:none;color:var(--cbt-text-on-light-primary);font-size:16px;font-weight:700;cursor:pointer;line-height:1;box-shadow:0 6px 18px rgba(0,0,0,0.4);">✕</button>
-        <img src="{{imagePreview.url}}" alt="{{imagePreview.caption}}" style="display:block;max-width:100%;max-height:80vh;border-radius:14px;background:white;object-fit:contain;box-shadow:0 20px 60px rgba(0,0,0,0.5);" />
+        <button data-on-click="{{imagePreview.onClose}}" aria-label="Close preview" style="position:absolute;top:-14px;right:-14px;width:34px;height:34px;border-radius:999px;background:white;border:none;color:var(--cbt-text-on-light-primary);font-size:16px;font-weight:700;cursor:pointer;line-height:1;box-shadow:0 6px 18px rgba(31, 42, 68, 0.14);">✕</button>
+        <img src="{{imagePreview.url}}" alt="{{imagePreview.caption}}" style="display:block;max-width:100%;max-height:80vh;border-radius:14px;background:white;object-fit:contain;box-shadow:0 20px 60px rgba(31, 42, 68, 0.175);" />
         <sc-if value="{{imagePreview.hasCaption}}" hint-placeholder-val="{{false}}">
           <div style="margin-top:14px;font-size:13.5px;font-weight:700;color:white;text-align:center;">{{imagePreview.caption}}</div>
         </sc-if>
@@ -1908,20 +1889,20 @@
        solution to Quotes@codebluetechnology.com (see Component.sendToInsideSales
        in app.js). Requires company name + contact name before sending. -->
   <sc-if value="{{insideSalesVM.isOpen}}" hint-placeholder-val="{{false}}">
-    <div data-on-click="{{insideSalesVM.onClose}}" style="position:fixed;inset:0;background:rgba(8,12,22,0.82);z-index:1000;display:flex;align-items:center;justify-content:center;padding:24px;">
-      <div data-on-click="{{insideSalesVM.onStop}}" style="background:white;border-radius:16px;padding:28px;max-width:440px;width:100%;box-shadow:0 20px 60px rgba(0,0,0,0.5);">
-        <div style="font-family:'Jost',sans-serif;font-size:19px;font-weight:700;color:var(--cbt-text-on-light-primary);">Send to Inside Sales</div>
+    <div data-on-click="{{insideSalesVM.onClose}}" style="position:fixed;inset:0;background:rgba(26, 34, 56, 0.5);z-index:1000;display:flex;align-items:center;justify-content:center;padding:24px;">
+      <div data-on-click="{{insideSalesVM.onStop}}" style="background:white;border-radius:16px;padding:28px;max-width:440px;width:100%;box-shadow:0 20px 60px rgba(31, 42, 68, 0.175);">
+        <div style="font-family:'Plus Jakarta Sans',sans-serif;font-size:19px;font-weight:700;color:var(--cbt-text-on-light-primary);">Send to Inside Sales</div>
         <div style="margin-top:6px;font-size:13px;color:var(--cbt-text-on-dark-faint);line-height:1.5;">Emails this full solution to Quotes@codebluetechnology.com so an inside sales rep can see it in ConnectWise and start matching CodeBlue SKUs.</div>
         <div style="margin-top:18px;">
           <label style="font-size:11.5px;font-weight:700;color:var(--cbt-text-on-dark-faint);text-transform:uppercase;letter-spacing:.04em;">Company Name</label>
-          <input value="{{insideSalesVM.companyName}}" data-on-input="{{insideSalesVM.onCompanyNameInput}}" placeholder="e.g. Acme Corporation" style="margin-top:5px;width:100%;box-sizing:border-box;font-size:14px;padding:10px 12px;border:1px solid oklch(0.85 0.006 255);border-radius:8px;font-family:'Libre Franklin',sans-serif;">
+          <input value="{{insideSalesVM.companyName}}" data-on-input="{{insideSalesVM.onCompanyNameInput}}" placeholder="e.g. Acme Corporation" style="margin-top:5px;width:100%;box-sizing:border-box;font-size:14px;padding:10px 12px;border:1px solid oklch(0.85 0.006 255);border-radius:8px;font-family:'Inter',sans-serif;">
         </div>
         <div style="margin-top:14px;">
           <label style="font-size:11.5px;font-weight:700;color:var(--cbt-text-on-dark-faint);text-transform:uppercase;letter-spacing:.04em;">Contact Name (who to address the quote to)</label>
-          <input value="{{insideSalesVM.contactName}}" data-on-input="{{insideSalesVM.onContactNameInput}}" placeholder="e.g. Jane Smith" style="margin-top:5px;width:100%;box-sizing:border-box;font-size:14px;padding:10px 12px;border:1px solid oklch(0.85 0.006 255);border-radius:8px;font-family:'Libre Franklin',sans-serif;">
+          <input value="{{insideSalesVM.contactName}}" data-on-input="{{insideSalesVM.onContactNameInput}}" placeholder="e.g. Jane Smith" style="margin-top:5px;width:100%;box-sizing:border-box;font-size:14px;padding:10px 12px;border:1px solid oklch(0.85 0.006 255);border-radius:8px;font-family:'Inter',sans-serif;">
         </div>
         <sc-if value="{{insideSalesVM.hasError}}" hint-placeholder-val="{{false}}">
-          <div style="margin-top:10px;font-size:12.5px;font-weight:600;color:oklch(0.55 0.18 30);">{{insideSalesVM.errorText}}</div>
+          <div style="margin-top:10px;font-size:12.5px;font-weight:600;color:#A82418;">{{insideSalesVM.errorText}}</div>
         </sc-if>
         <div style="margin-top:20px;display:flex;gap:10px;justify-content:flex-end;">
           <button data-on-click="{{insideSalesVM.onClose}}" style="background:oklch(0.94 0.006 255);border:none;color:oklch(0.3 0.02 255);font-size:13.5px;font-weight:700;padding:10px 18px;border-radius:999px;cursor:pointer;">Cancel</button>
@@ -1936,9 +1917,9 @@
        help request (+ optional screenshots) to Mbergamo@codebluetechnology.com
        via mail/send-feedback.php. See Component.sendHelpMessage in app.js. -->
   <sc-if value="{{helpVM.isOpen}}" hint-placeholder-val="{{false}}">
-    <div data-on-click="{{helpVM.onClose}}" style="position:fixed;inset:0;background:rgba(8,12,22,0.82);z-index:1000;display:flex;align-items:center;justify-content:center;padding:24px;">
-      <div data-on-click="{{helpVM.onStop}}" style="background:white;border-radius:16px;padding:28px;max-width:540px;width:100%;max-height:92vh;overflow-y:auto;box-shadow:0 20px 60px rgba(0,0,0,0.5);">
-        <div style="font-family:'Jost',sans-serif;font-size:19px;font-weight:700;color:var(--cbt-text-on-light-primary);">Clyde Support</div>
+    <div data-on-click="{{helpVM.onClose}}" style="position:fixed;inset:0;background:rgba(26, 34, 56, 0.5);z-index:1000;display:flex;align-items:center;justify-content:center;padding:24px;">
+      <div data-on-click="{{helpVM.onStop}}" style="background:white;border-radius:16px;padding:28px;max-width:540px;width:100%;max-height:92vh;overflow-y:auto;box-shadow:0 20px 60px rgba(31, 42, 68, 0.175);">
+        <div style="font-family:'Plus Jakarta Sans',sans-serif;font-size:19px;font-weight:700;color:var(--cbt-text-on-light-primary);">Clyde Support</div>
         <div style="margin-top:6px;font-size:13px;color:var(--cbt-text-on-dark-faint);line-height:1.5;">Suggest a feature, report an issue or error, or ask for help. Your message goes straight to Michael Bergamo.</div>
         <div style="margin-top:16px;display:flex;flex-wrap:wrap;gap:8px;">
           <sc-for list="{{helpVM.types}}" as="t" hint-placeholder-count="4">
@@ -1947,11 +1928,11 @@
         </div>
         <div style="margin-top:16px;">
           <label style="font-size:11.5px;font-weight:700;color:var(--cbt-text-on-dark-faint);text-transform:uppercase;letter-spacing:.04em;">Your Message</label>
-          <textarea value="{{helpVM.message}}" data-on-input="{{helpVM.onMessageInput}}" data-on-paste="{{helpVM.onPaste}}" rows="6" placeholder="Describe your suggestion, issue or question. If you hit an error, please attach a screenshot of it with the button below (you can also paste a screenshot straight into this box)." style="margin-top:5px;width:100%;box-sizing:border-box;resize:vertical;font-size:14px;line-height:1.5;padding:10px 12px;border:1px solid oklch(0.85 0.006 255);border-radius:8px;font-family:'Libre Franklin',sans-serif;color:oklch(0.25 0.02 255);background:white;"></textarea>
+          <textarea value="{{helpVM.message}}" data-on-input="{{helpVM.onMessageInput}}" data-on-paste="{{helpVM.onPaste}}" rows="6" placeholder="Describe your suggestion, issue or question. If you hit an error, please attach a screenshot of it with the button below (you can also paste a screenshot straight into this box)." style="margin-top:5px;width:100%;box-sizing:border-box;resize:vertical;font-size:14px;line-height:1.5;padding:10px 12px;border:1px solid oklch(0.85 0.006 255);border-radius:8px;font-family:'Inter',sans-serif;color:oklch(0.25 0.02 255);background:white;"></textarea>
         </div>
         <div style="margin-top:12px;">
           <input id="helpFileInput" type="file" accept="image/*" multiple data-on-change="{{helpVM.onFilesChosen}}" style="display:none;">
-          <button data-on-click="{{helpVM.onAttachClick}}" style="display:inline-flex;align-items:center;gap:8px;background:oklch(0.94 0.006 255);border:1px dashed oklch(0.75 0.01 255);color:oklch(0.3 0.02 255);font-size:13px;font-weight:700;padding:9px 16px;border-radius:999px;cursor:pointer;">
+          <button data-on-click="{{helpVM.onAttachClick}}" style="display:inline-flex;align-items:center;gap:8px;background:oklch(0.94 0.006 255);border:1px dashed #B6BECD;color:oklch(0.3 0.02 255);font-size:13px;font-weight:700;padding:9px 16px;border-radius:999px;cursor:pointer;">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21.4 11.1l-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"></path></svg>
             Attach Screenshot
           </button>
@@ -1966,20 +1947,20 @@
                   <div style="font-size:13px;font-weight:600;color:oklch(0.25 0.02 255);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{f.name}}</div>
                   <div style="font-size:11.5px;color:var(--cbt-text-on-dark-faint);">{{f.sizeText}}</div>
                 </div>
-                <button data-on-click="{{f.onRemove}}" aria-label="Remove attachment" style="background:none;border:none;font-size:20px;line-height:1;color:oklch(0.5 0.02 255);cursor:pointer;padding:2px 8px;">&times;</button>
+                <button data-on-click="{{f.onRemove}}" aria-label="Remove attachment" style="background:none;border:none;font-size:20px;line-height:1;color:#6B7387;cursor:pointer;padding:2px 8px;">&times;</button>
               </div>
             </sc-for>
           </div>
         </sc-if>
         <div style="margin-top:14px;">
           <label style="font-size:11.5px;font-weight:700;color:var(--cbt-text-on-dark-faint);text-transform:uppercase;letter-spacing:.04em;">Reply-To Email (optional)</label>
-          <input value="{{helpVM.replyEmail}}" data-on-input="{{helpVM.onReplyEmailInput}}" placeholder="Only if different from your sign-in email" style="margin-top:5px;width:100%;box-sizing:border-box;font-size:14px;padding:10px 12px;border:1px solid oklch(0.85 0.006 255);border-radius:8px;font-family:'Libre Franklin',sans-serif;">
+          <input value="{{helpVM.replyEmail}}" data-on-input="{{helpVM.onReplyEmailInput}}" placeholder="Only if different from your sign-in email" style="margin-top:5px;width:100%;box-sizing:border-box;font-size:14px;padding:10px 12px;border:1px solid oklch(0.85 0.006 255);border-radius:8px;font-family:'Inter',sans-serif;">
         </div>
         <sc-if value="{{helpVM.hasError}}" hint-placeholder-val="{{false}}">
-          <div style="margin-top:10px;font-size:12.5px;font-weight:600;color:oklch(0.55 0.18 30);">{{helpVM.errorText}}</div>
+          <div style="margin-top:10px;font-size:12.5px;font-weight:600;color:#A82418;">{{helpVM.errorText}}</div>
         </sc-if>
         <sc-if value="{{helpVM.isSent}}" hint-placeholder-val="{{false}}">
-          <div style="margin-top:10px;font-size:13px;font-weight:700;color:oklch(0.5 0.14 150);">Thanks! Your message was sent.</div>
+          <div style="margin-top:10px;font-size:13px;font-weight:700;color:#0F7034;">Thanks! Your message was sent.</div>
         </sc-if>
         <div style="margin-top:20px;display:flex;gap:10px;justify-content:flex-end;">
           <button data-on-click="{{helpVM.onClose}}" style="background:oklch(0.94 0.006 255);border:none;color:oklch(0.3 0.02 255);font-size:13.5px;font-weight:700;padding:10px 18px;border-radius:999px;cursor:pointer;">Cancel</button>
@@ -2029,7 +2010,7 @@
         </div>
       </sc-if>
       <button class="pm-tray-fab" data-on-click="{{onToggleProjectTray}}">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h2l2.4 12.2a2 2 0 0 0 2 1.6h7.2a2 2 0 0 0 2-1.6L21 8H6"></path><circle cx="9.5" cy="21" r="1"></circle><circle cx="17.5" cy="21" r="1"></circle></svg>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1A2238" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h2l2.4 12.2a2 2 0 0 0 2 1.6h7.2a2 2 0 0 0 2-1.6L21 8H6"></path><circle cx="9.5" cy="21" r="1"></circle><circle cx="17.5" cy="21" r="1"></circle></svg>
         <span class="pm-tray-fab-count">{{projectTrayCount}}</span>
       </button>
     </div>
@@ -2039,9 +2020,9 @@
 </script>
 
 <script src="assets/clyde/clyde-season.js?v=1"></script>
-<script src="app.js?v=photo1"></script>
-<script src="camera-plan.js?v=2"></script>
-<script src="solution-save.js?v=4"></script>
+<script src="app.js?v=cb1"></script>
+<script src="camera-plan.js?v=3"></script>
+<script src="solution-save.js?v=5"></script>
 <script src="runtime.js?v=62c06d5"></script>
 <script src="home-dashboard.js?v=1"></script>
 <script>
@@ -2058,7 +2039,7 @@
     // `user` (from /auth/me.php below, { name, email }) is threaded through
     // as a prop so app.js can show the signed-in rep as "Requestor" on the
     // Send to Inside Sales email -- see sendToInsideSales()/buildFullQuoteHtml().
-    var component = window.SolutionsHubApp.createComponent({ accentColor: '#2f8fef', user: user });
+    var component = window.SolutionsHubApp.createComponent({ accentColor: '#2F5BB8', user: user });
     SolutionsHubRuntime.mountApp(templateHtml, mountEl, component);
 
     // Deep-links from the Relationships dashboard (relationships/app.js),

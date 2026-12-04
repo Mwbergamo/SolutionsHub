@@ -1344,7 +1344,7 @@ class Component extends DCLogic {
   constructor(props) {
     super(props);
     this.state = {
-      theme: (typeof document !== 'undefined' && document.documentElement.getAttribute('data-theme')) || 'dark',
+      theme: (typeof document !== 'undefined' && document.documentElement.getAttribute('data-theme')) || 'light',
       // Project Mode (2026-09-23) -- a lens over the same global `selections`
       // state below, not a separate cart -- see
       // claude/solutions-creator-project-mode.md. projectMode just changes
@@ -1352,7 +1352,7 @@ class Component extends DCLogic {
       // the floating project tray; projectTrayOpen tracks whether that
       // tray's expanded list is open.
       projectMode: false, projectTrayOpen: false, projectStars: {},
-      view: 'overview', pillarId: null, serviceId: null, categoryId: null, selections: {}, returnView: 'overview', returnPillarId: null,
+      view: (typeof location !== 'undefined' && /(?:^|[?&])view=solutions(?:&|$)/.test(location.search)) ? 'solutions-creator' : 'overview', pillarId: null, serviceId: null, categoryId: null, selections: {}, returnView: 'overview', returnPillarId: null,
       searchQuery: '', voiceListening: false,
       managedIT: {
         approach: 'peoplefirst',
@@ -3269,7 +3269,7 @@ class Component extends DCLogic {
 
   renderVals() {
     var self = this;
-    var accentColor = this.props.accentColor ?? '#4d7bd6';
+    var accentColor = this.props.accentColor ?? '#2F5BB8';
     var view = this.state.view;
     var selections = this.state.selections;
     var selectionCount = Object.keys(selections).length;
@@ -3362,7 +3362,7 @@ class Component extends DCLogic {
     var computerCyberFlag = computerEdrFlag || computerPatchFlag;
     var serverCyberFlag = serverEdrFlag || serverPatchFlag;
     var cyberSecFlag = computerCyberFlag || serverCyberFlag;
-    var CROSS_SELL_GLOW = 'border:2px solid oklch(0.78 0.14 85);position:relative;';
+    var CROSS_SELL_GLOW = 'border:2px solid oklch(0.72 0.14 85);position:relative;';
 
     // Policy: selling Guardz requires 1 SentinelOne license alongside it —
     // Guardz does not include endpoint protection. When a rep has any
@@ -3419,7 +3419,7 @@ class Component extends DCLogic {
         var on = hs.type === t.id;
         return {
           label: t.label,
-          style: 'font-size:12.5px;font-weight:700;padding:7px 14px;border-radius:999px;cursor:pointer;font-family:\'Libre Franklin\',sans-serif;border:1px solid ' + (on ? 'var(--cbt-purple-inside-sales)' : 'oklch(0.85 0.006 255)') + ';background:' + (on ? 'var(--cbt-purple-inside-sales)' : 'white') + ';color:' + (on ? 'white' : 'oklch(0.3 0.02 255)') + ';',
+          style: 'font-size:12.5px;font-weight:700;padding:7px 14px;border-radius:999px;cursor:pointer;font-family:\'Inter\',sans-serif;border:1px solid ' + (on ? 'var(--cbt-purple-inside-sales)' : 'oklch(0.85 0.006 255)') + ';background:' + (on ? 'var(--cbt-purple-inside-sales)' : 'white') + ';color:' + (on ? 'white' : 'oklch(0.3 0.02 255)') + ';',
           onPick: function () { self.setHelp({ type: t.id }); }
         };
       }),
@@ -3760,12 +3760,12 @@ class Component extends DCLogic {
         approachIsAlaCarte: !approachIsPF,
         setPeopleFirst: function () { self.miSetApproach('peoplefirst'); },
         setAlaCarte: function () { self.miSetApproach('alacarte'); },
-        peopleFirstStyle: 'flex:1;border-radius:14px;padding:16px 18px;cursor:pointer;' + (approachIsPF ? ('background:' + accentColor + ';') : 'background:#141b2c;border:1px solid #3d4763;'),
-        peopleFirstTitleColor: approachIsPF ? '#ffffff' : 'oklch(0.85 0.01 255)',
-        peopleFirstSubColor: approachIsPF ? 'oklch(0.95 0.01 255)' : '#848aa0',
-        alaCarteStyle: 'flex:1;border-radius:14px;padding:16px 18px;cursor:pointer;' + (!approachIsPF ? ('background:' + accentColor + ';') : 'background:#141b2c;border:1px solid #3d4763;'),
-        alaCarteTitleColor: !approachIsPF ? '#ffffff' : 'oklch(0.85 0.01 255)',
-        alaCarteSubColor: !approachIsPF ? 'oklch(0.95 0.01 255)' : '#848aa0',
+        peopleFirstStyle: 'flex:1;border-radius:14px;padding:16px 18px;cursor:pointer;' + (approachIsPF ? ('background:' + accentColor + ';') : 'background:#F1F3F8;border:1px solid #D6DCE7;'),
+        peopleFirstTitleColor: approachIsPF ? '#ffffff' : '#1A2238',
+        peopleFirstSubColor: approachIsPF ? 'oklch(0.95 0.01 255)' : '#5A6275',
+        alaCarteStyle: 'flex:1;border-radius:14px;padding:16px 18px;cursor:pointer;' + (!approachIsPF ? ('background:' + accentColor + ';') : 'background:#F1F3F8;border:1px solid #D6DCE7;'),
+        alaCarteTitleColor: !approachIsPF ? '#ffffff' : '#1A2238',
+        alaCarteSubColor: !approachIsPF ? 'oklch(0.95 0.01 255)' : '#5A6275',
         miDeviceRows: miDeviceRows,
         members: mi.members,
         membersInc: function () { self.miIncMembers(1); },
@@ -3794,8 +3794,8 @@ class Component extends DCLogic {
         discountDec: function () { self.miIncOnboardingDiscount(-1); },
         travelIsIncluded: mi.travelCoverage !== 'chargeable',
         travelIsChargeable: mi.travelCoverage === 'chargeable',
-        travelIncludedStyle: 'flex:1;border-radius:12px;padding:12px 16px;cursor:pointer;display:flex;align-items:center;gap:10px;' + (mi.travelCoverage !== 'chargeable' ? ('background:' + accentColor + ';') : 'background:#141b2c;border:1px solid #3d4763;'),
-        travelChargeableStyle: 'flex:1;border-radius:12px;padding:12px 16px;cursor:pointer;display:flex;align-items:center;gap:10px;' + (mi.travelCoverage === 'chargeable' ? ('background:' + accentColor + ';') : 'background:#141b2c;border:1px solid #3d4763;'),
+        travelIncludedStyle: 'flex:1;border-radius:12px;padding:12px 16px;cursor:pointer;display:flex;align-items:center;gap:10px;' + (mi.travelCoverage !== 'chargeable' ? ('background:' + accentColor + ';color:#fff;') : 'background:#F1F3F8;border:1px solid #D6DCE7;color:#1A2238;'),
+        travelChargeableStyle: 'flex:1;border-radius:12px;padding:12px 16px;cursor:pointer;display:flex;align-items:center;gap:10px;' + (mi.travelCoverage === 'chargeable' ? ('background:' + accentColor + ';color:#fff;') : 'background:#F1F3F8;border:1px solid #D6DCE7;color:#1A2238;'),
         setTravelIncluded: function () { self.miSetTravelCoverage('included'); },
         setTravelChargeable: function () { self.miSetTravelCoverage('chargeable'); },
         currentSpendText: (mi.currentMonthlySpend || 0) > 0 ? mi.currentMonthlySpend.toFixed(2) : '',
@@ -4203,8 +4203,8 @@ class Component extends DCLogic {
           billingToggleVM = {
             aLabel: cat2.billingToggle.aLabel, bLabel: cat2.billingToggle.bLabel,
             isA: isModeA, isB: !isModeA,
-            aBtnStyle: toggleBtnBase2 + (isModeA ? ('background:' + accentColor + ';color:#ffffff;') : 'background:transparent;color:oklch(0.75 0.02 255);'),
-            bBtnStyle: toggleBtnBase2 + (!isModeA ? ('background:' + accentColor + ';color:#ffffff;') : 'background:transparent;color:oklch(0.75 0.02 255);'),
+            aBtnStyle: toggleBtnBase2 + (isModeA ? ('background:' + accentColor + ';color:#ffffff;') : 'background:transparent;color:#3F475C;'),
+            bBtnStyle: toggleBtnBase2 + (!isModeA ? ('background:' + accentColor + ';color:#ffffff;') : 'background:transparent;color:#3F475C;'),
             onSetA: function () { self.setPartsBillingMode(catCategoryId, 'a', cat2.products.filter(function (p) { return p.billingMode === 'b'; }).map(function (p) { return p.id; })); },
             onSetB: function () { self.setPartsBillingMode(catCategoryId, 'b', cat2.products.filter(function (p) { return p.billingMode === 'a'; }).map(function (p) { return p.id; })); }
           };
@@ -4317,8 +4317,8 @@ class Component extends DCLogic {
           grp.onSetMonthly = function () { self.setCategoryGroupMode(catCategoryId, grp.name, 'monthly', toggleCfg); };
           grp.onSetOneTime = function () { self.setCategoryGroupMode(catCategoryId, grp.name, 'onetime', toggleCfg); };
           var toggleBtnBase = 'border:none;border-radius:999px;padding:7px 16px;font-size:12.5px;font-weight:700;cursor:pointer;';
-          grp.monthlyBtnStyle = toggleBtnBase + (isMonthly ? ('background:' + accentColor + ';color:#ffffff;') : 'background:transparent;color:oklch(0.75 0.02 255);');
-          grp.oneTimeBtnStyle = toggleBtnBase + (!isMonthly ? ('background:' + accentColor + ';color:#ffffff;') : 'background:transparent;color:oklch(0.75 0.02 255);');
+          grp.monthlyBtnStyle = toggleBtnBase + (isMonthly ? ('background:' + accentColor + ';color:#ffffff;') : 'background:transparent;color:#3F475C;');
+          grp.oneTimeBtnStyle = toggleBtnBase + (!isMonthly ? ('background:' + accentColor + ';color:#ffffff;') : 'background:transparent;color:#3F475C;');
           var showId = isMonthly ? toggleCfg.monthlyProductId : toggleCfg.oneTimeProductId;
           grp.products = grp.products.filter(function (p) { return p.id === showId; });
         });

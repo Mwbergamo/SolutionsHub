@@ -1,0 +1,186 @@
+/*
+ * assets/codeblue-theme.css -- the shared CodeBlue design language for
+ * every SolutionsHub app (added 2026-12-04, per Michael: the "Rosewood in
+ * CodeBlue blue + green" mockup applied across the whole portal, light
+ * everywhere).
+ *
+ * Loaded by every page, BEFORE that app's own stylesheet, so an app can
+ * still override anything here. It holds:
+ *   1. design tokens (--cb-*) -- colors, type, radii, shadows
+ *   2. base type (Inter body, Plus Jakarta Sans headings)
+ *   3. the shared app shell (#cb-shell sidebar + mobile top bar) that
+ *      assets/codeblue-shell.js injects into internal app pages
+ *
+ * Brand colors come from the CodeBlue website's own tokens (also in the
+ * root styles.css as --cbt-brand-*): blue #4D7BD6, green #9DC22C. White
+ * text on #4D7BD6 is below 4.5:1, so filled buttons and active states use
+ * the deeper --cb-blue-strong (#2F5BB8); the brand blue itself is used for
+ * large fills, icons, dots and charts. Green is light, so text on it is
+ * always dark (--cb-green-ink).
+ */
+
+:root {
+  --cb-bg: #EEF0F5;          /* outer page */
+  --cb-surface: #F8F9FC;     /* app canvas */
+  --cb-card: #FFFFFF;
+  --cb-sidebar: #E9EDF5;
+  --cb-control: #F1F3F8;
+  --cb-control-hover: #E6EAF2;
+  --cb-border: #DDE2EC;
+  --cb-border-soft: #E8EBF2;
+
+  --cb-text: #1A2238;
+  --cb-text-2: #2C3550;
+  --cb-muted: #5A6275;
+  --cb-faint: #7A8296;
+
+  --cb-navy: #1F2A44;
+  --cb-blue: #4D7BD6;
+  --cb-blue-strong: #2F5BB8;
+  --cb-blue-deep: #1F4290;
+  --cb-blue-tint: #E6EEFB;
+  --cb-green: #9DC22C;
+  --cb-green-ink: #3F5A06;
+  --cb-green-tint: #EEF6D9;
+
+  --cb-danger: #B42318;
+  --cb-danger-tint: #FDECEA;
+  --cb-warn: #8A5200;
+  --cb-warn-tint: #FFF3DC;
+
+  --cb-font: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --cb-font-display: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+  --cb-font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+  --cb-radius-sm: 10px;
+  --cb-radius: 14px;
+  --cb-radius-lg: 20px;
+  --cb-shadow: 0 1px 2px rgba(31, 42, 68, .05), 0 6px 20px rgba(31, 42, 68, .06);
+
+  --cb-shell-w: 248px;
+  --cb-shell-w-collapsed: 76px;
+  color-scheme: light;
+}
+
+html { background: var(--cb-bg); }
+body {
+  font-family: var(--cb-font);
+  color: var(--cb-text);
+  -webkit-font-smoothing: antialiased;
+}
+h1, h2, h3, h4 { font-family: var(--cb-font-display); letter-spacing: -0.01em; }
+::selection { background: var(--cb-blue-tint); }
+:focus-visible { outline: 2px solid var(--cb-blue-strong); outline-offset: 2px; }
+
+/* ============================ APP SHELL ============================ */
+/* Injected by codeblue-shell.js. The page's own content stays exactly
+   where it was; the body just gets a left gutter for the sidebar (desktop)
+   or a top gutter for the slim bar (phone/tablet). */
+
+body.cb-has-shell { padding-left: var(--cb-shell-w); box-sizing: border-box; }
+body.cb-has-shell.cb-shell-collapsed { padding-left: var(--cb-shell-w-collapsed); }
+
+#cb-shell {
+  position: fixed; z-index: 30; top: 0; left: 0; bottom: 0;
+  width: var(--cb-shell-w); box-sizing: border-box;
+  display: flex; flex-direction: column; gap: 2px;
+  padding: 16px 12px 14px;
+  background: var(--cb-sidebar);
+  border-right: 1px solid var(--cb-border);
+  font-family: var(--cb-font); color: var(--cb-text-2);
+  overflow-y: auto; overscroll-behavior: contain;
+}
+#cb-shell * { box-sizing: border-box; }
+.cb-shell-brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 14px; text-decoration: none; color: var(--cb-text); }
+.cb-shell-logo { width: 32px; height: 32px; border-radius: 10px; background: var(--cb-blue); display: flex; align-items: center; justify-content: center; flex: none; }
+.cb-shell-logo span { width: 11px; height: 11px; border-radius: 50%; background: var(--cb-green); }
+.cb-shell-name { font-family: var(--cb-font-display); font-weight: 800; font-size: 15px; line-height: 1.15; letter-spacing: -0.2px; }
+.cb-shell-name small { display: block; font-family: var(--cb-font); font-weight: 600; font-size: 11.5px; color: var(--cb-muted); letter-spacing: 0; }
+.cb-shell-group { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--cb-muted); padding: 14px 12px 6px; }
+.cb-shell-link {
+  display: flex; align-items: center; gap: 11px; min-height: 40px;
+  padding: 8px 12px; border-radius: 12px;
+  color: var(--cb-text-2); text-decoration: none; font-size: 14px; font-weight: 500;
+  transition: background .15s, color .15s;
+}
+.cb-shell-link svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; opacity: .85; }
+.cb-shell-link:hover { background: rgba(31, 42, 68, .06); color: var(--cb-text); }
+.cb-shell-link.active { background: var(--cb-blue-strong); color: #fff; font-weight: 600; }
+.cb-shell-link.active svg { opacity: 1; }
+.cb-shell-link.active::after { content: ''; margin-left: auto; width: 8px; height: 8px; border-radius: 50%; background: var(--cb-green); flex: none; }
+.cb-shell-spacer { flex: 1; min-height: 16px; }
+.cb-shell-user { display: flex; align-items: center; gap: 10px; padding: 12px 8px 4px; border-top: 1px solid var(--cb-border); margin-top: 6px; }
+.cb-shell-avatar { width: 34px; height: 34px; border-radius: 50%; background: #DCE6F8; color: var(--cb-blue-deep); font-size: 12.5px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex: none; }
+.cb-shell-who { min-width: 0; flex: 1; font-size: 13px; line-height: 1.3; }
+.cb-shell-who b { display: block; font-weight: 600; color: var(--cb-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cb-shell-who a { color: var(--cb-muted); font-size: 12px; text-decoration: none; }
+.cb-shell-who a:hover { color: var(--cb-blue-strong); text-decoration: underline; }
+.cb-shell-collapse {
+  width: 30px; height: 30px; border-radius: 9px; border: 1px solid var(--cb-border); background: var(--cb-card);
+  color: var(--cb-muted); display: flex; align-items: center; justify-content: center; cursor: pointer; flex: none; padding: 0;
+}
+.cb-shell-collapse:hover { color: var(--cb-text); }
+.cb-shell-collapse svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; }
+
+/* Collapsed (icon rail) -- remembered per browser. Handy on the Register. */
+body.cb-shell-collapsed #cb-shell { width: var(--cb-shell-w-collapsed); padding-left: 10px; padding-right: 10px; }
+body.cb-shell-collapsed .cb-shell-name,
+body.cb-shell-collapsed .cb-shell-group,
+body.cb-shell-collapsed .cb-shell-label,
+body.cb-shell-collapsed .cb-shell-who { display: none; }
+body.cb-shell-collapsed .cb-shell-link { justify-content: center; padding: 8px; }
+body.cb-shell-collapsed .cb-shell-link.active::after { display: none; }
+body.cb-shell-collapsed .cb-shell-brand { justify-content: center; padding-left: 0; padding-right: 0; }
+body.cb-shell-collapsed .cb-shell-user { flex-direction: column; padding-left: 0; padding-right: 0; }
+body.cb-shell-collapsed .cb-shell-collapse svg { transform: rotate(180deg); }
+
+/* Phone / tablet: a slim top bar with a menu button; the sidebar slides in. */
+#cb-shell-bar { display: none; }
+@media (max-width: 1000px) {
+  body.cb-has-shell, body.cb-has-shell.cb-shell-collapsed { padding-left: 0; padding-top: 56px; }
+  #cb-shell-bar {
+    display: flex; align-items: center; gap: 10px;
+    position: fixed; z-index: 31; top: 0; left: 0; right: 0; height: 56px;
+    padding: 0 12px; background: var(--cb-sidebar); border-bottom: 1px solid var(--cb-border);
+    font-family: var(--cb-font);
+  }
+  #cb-shell-bar button {
+    width: 44px; height: 44px; border: 0; border-radius: 12px; background: transparent; color: var(--cb-text);
+    display: flex; align-items: center; justify-content: center; cursor: pointer;
+  }
+  #cb-shell-bar svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+  #cb-shell-bar .cb-shell-brand { padding: 0; }
+  #cb-shell, body.cb-shell-collapsed #cb-shell {
+    width: min(300px, 86vw); transform: translateX(-102%); transition: transform .2s ease; z-index: 1001;
+    box-shadow: 0 10px 40px rgba(31, 42, 68, .25);
+  }
+  body.cb-shell-collapsed .cb-shell-name, body.cb-shell-collapsed .cb-shell-group,
+  body.cb-shell-collapsed .cb-shell-label, body.cb-shell-collapsed .cb-shell-who { display: revert; }
+  body.cb-shell-collapsed .cb-shell-link { justify-content: flex-start; padding: 8px 12px; }
+  body.cb-shell-collapsed .cb-shell-user { flex-direction: row; }
+  body.cb-shell-open #cb-shell { transform: none; }
+  #cb-shell-scrim { position: fixed; inset: 0; z-index: 1000; background: rgba(26, 34, 56, .35); display: none; }
+  body.cb-shell-open #cb-shell-scrim { display: block; }
+  .cb-shell-collapse { display: none; }
+}
+
+@media print {
+  #cb-shell, #cb-shell-bar, #cb-shell-scrim { display: none !important; }
+  body.cb-has-shell, body.cb-has-shell.cb-shell-collapsed { padding: 0 !important; }
+}
+
+#cb-shell [hidden] { display: none !important; }
+
+/* ---- Shell-aware tweaks: with the shared sidebar on the page, each app's
+   own "back to the portal" link and the Home screen's stacked app menu are
+   duplicates of what the sidebar already shows. */
+body.cb-has-shell .sbar .back,
+body.cb-has-shell .mk-back-to-hub,
+body.cb-has-shell a.back-to-hub[href="../"],
+body.cb-has-shell a.back-to-hub[href="../index.html"],
+body.cb-has-shell a.back-to-hub[href="/"],
+body.cb-has-shell a.back-to-hub[href="/index.html"],
+body.cb-has-shell .hbar .back,
+body.cb-has-shell .home-nav { display: none !important; }
+/* Home: the stacked app menu is gone, so its column only stays when it holds Favorites. */
+body.cb-has-shell .home-sidebar:not(:has(.favorites-sidebar)) { display: none !important; }

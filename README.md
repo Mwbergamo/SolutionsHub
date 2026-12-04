@@ -42,6 +42,32 @@ Bluehost + cPanel Git Version Control — see **Deploying** below).
   Customer" button (`send-quote.php` + `smtp.php`), and `config.sample.php`
   for the site owner to copy and fill in on the server.
 
+## Design language (CodeBlue, light) — added 2026-12-04
+
+Every app in the portal shares one look, from the "Rosewood in CodeBlue
+blue + green" mockup: light surfaces, CodeBlue brand blue `#4D7BD6` and
+green `#9DC22C`, navy text, Inter for body text and Plus Jakarta Sans for
+headings. There is no dark theme any more.
+
+- **`assets/codeblue-theme.css`** — the shared tokens (`--cb-*`: colors,
+  type, radii) and the app-shell styles. Every page links it *before* its
+  own stylesheet, so an app can still override anything.
+- **`assets/codeblue-shell.js`** — the shared left sidebar (top bar +
+  slide-in menu on phones) listing every app, highlighting the current one,
+  with the signed-in user and Sign out. Finance links only show for people
+  `/auth/me.php` says can open them. Collapsible to an icon rail (remembered
+  per browser). Internal app pages load it; customer-facing pages (logins,
+  rate-sheet signup/receipts, greeting recording, walk-in kiosk) and the
+  Outlook add-in load only the theme. Opt a page out with
+  `<body data-cb-shell="off">`.
+- **Brand-color rules:** white text on `#4D7BD6` is under 4.5:1, so filled
+  buttons and active states use the deeper `#2F5BB8`; green is light, so
+  text on it is always dark, and green *text* uses `#3F5A06`.
+- The root `styles.css` keeps its `--cbt-*` token names (index.html/app.js
+  use them everywhere) with light CodeBlue values.
+- Printed / emailed documents (quotes, Zultys call-flow docs, receipts) were
+  already light and were deliberately left unchanged.
+
 ## Known limitations
 
 - **AI invoice reading is inert (by design, fails soft).** The original

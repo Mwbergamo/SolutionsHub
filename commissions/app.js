@@ -573,16 +573,16 @@
       var y = hgt - padB - ((v - min) / span) * (hgt - padB - 14);
       var top = Math.min(y, zeroY), bh = Math.max(1, Math.abs(zeroY - y));
       var x = padL + i * bw + bw * 0.15;
-      s += '<rect x="' + x.toFixed(1) + '" y="' + top.toFixed(1) + '" width="' + (bw * 0.7).toFixed(1) + '" height="' + bh.toFixed(1) + '" rx="3" fill="' + (v < 0 ? '#e5484d' : color) + '"></rect>';
-      s += '<text x="' + (x + bw * 0.35).toFixed(1) + '" y="' + (top - 3).toFixed(1) + '" font-size="9" text-anchor="middle" fill="#9aa4b5">' + esc(fmt(v)) + '</text>';
-      s += '<text x="' + (x + bw * 0.35).toFixed(1) + '" y="' + (hgt - 9) + '" font-size="9.5" text-anchor="middle" fill="#9aa4b5">' + esc(labels[i]) + '</text>';
+      s += '<rect x="' + x.toFixed(1) + '" y="' + top.toFixed(1) + '" width="' + (bw * 0.7).toFixed(1) + '" height="' + bh.toFixed(1) + '" rx="3" fill="' + (v < 0 ? '#A9212C' : color) + '"></rect>';
+      s += '<text x="' + (x + bw * 0.35).toFixed(1) + '" y="' + (top - 3).toFixed(1) + '" font-size="9" text-anchor="middle" fill="#5A6275">' + esc(fmt(v)) + '</text>';
+      s += '<text x="' + (x + bw * 0.35).toFixed(1) + '" y="' + (hgt - 9) + '" font-size="9.5" text-anchor="middle" fill="#5A6275">' + esc(labels[i]) + '</text>';
     });
     return s + '</svg>';
   }
   function spark(vals) {
     var w = 90, h = 22, max = Math.max.apply(null, vals.concat([1]));
     var pts = vals.map(function (v, i) { return (i * (w / (vals.length - 1))).toFixed(1) + ',' + (h - 2 - (v / max) * (h - 4)).toFixed(1); }).join(' ');
-    return '<svg width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + ' ' + h + '"><polyline fill="none" stroke="#2f8fef" stroke-width="1.6" points="' + pts + '"></polyline></svg>';
+    return '<svg width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + ' ' + h + '"><polyline fill="none" stroke="#2F5BB8" stroke-width="1.6" points="' + pts + '"></polyline></svg>';
   }
 
   function trendsHtml() {

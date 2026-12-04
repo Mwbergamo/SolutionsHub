@@ -6514,7 +6514,7 @@
   function searchBoxHtml() {
     var box =
       '<div class="search-box">' +
-        '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="oklch(0.5 0.02 255)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex:0 0 auto;"><circle cx="11" cy="11" r="7"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>' +
+        '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#6B7387" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex:0 0 auto;"><circle cx="11" cy="11" r="7"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>' +
         '<input id="customerSearchInput" type="text" value="' + escapeHtml(state.query) + '" placeholder="Search by company, contact name, or email…" autocomplete="off">' +
       '</div>';
 

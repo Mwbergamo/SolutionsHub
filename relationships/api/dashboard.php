@@ -452,15 +452,16 @@ if ($action === 'overview') {
     $topClientsMeta = $topClientsRow->fetch(PDO::FETCH_ASSOC) ?: ['n' => 0, 'last_synced' => null];
     $topClientsCount = min(50, (int) ($topClientsMeta['n'] ?? 0));
 
+    // 2026-12-04, per Michael: Top 50 Clients YTD (not working), Total
+    // Residential (not valuable) and Portfolio Billing Trend were taken off
+    // the home page. Their numbers are still computed above and app.js still
+    // knows how to draw them, so putting one back is a one-line change here.
     $gauges = [
         ['key' => 'total_customers', 'label' => 'Active Clients', 'value' => $totalCustomers, 'format' => 'count'],
         ['key' => 'total_prospects', 'label' => 'Total Prospects', 'value' => $totalProspects, 'format' => 'count'],
-        ['key' => 'total_residential', 'label' => 'Total Residential', 'value' => $totalResidential, 'format' => 'count'],
-        ['key' => 'portfolio_billing_trend', 'label' => 'Portfolio Billing Trend', 'value' => null, 'format' => 'trend', 'trend' => $portfolioBillingTrend],
         ['key' => 'outgrow_stale', 'label' => '60+ Days Since Last OutGrow Touch', 'value' => $outgrowStaleCount, 'format' => 'count'],
         ['key' => 'todo_overview', 'label' => 'To-Do List', 'format' => 'todo3', 'overdue' => $todoOverdue, 'due_today' => $todoDueToday, 'future' => $todoFuture],
         ['key' => 'meetings_this_week', 'label' => 'Meetings Set This Week', 'value' => $meetingsThisWeek, 'format' => 'count'],
-        ['key' => 'top_clients', 'label' => 'Top 50 Clients YTD', 'value' => $topClientsCount, 'format' => 'launch', 'generated_at' => $topClientsMeta['last_synced']],
     ];
 
     // "M365 Renewals" gauge -- added 2026-12-04 per Michael: how many

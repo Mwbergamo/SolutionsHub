@@ -90,7 +90,7 @@
       '    <div><span class="k">Address:</span> <span class="v">' + e(fullAddress) + '</span></div>' +
       '    <div><span class="k">Rate:</span> <span class="v">$' + r.hourly_rate.toFixed(2) + '/hr — ' + e(locationLabel) + '</span></div>' +
       '    <div><span class="k">Payment Method (Selected):</span> <span class="v">' + e(paymentLabel) + '</span></div>' +
-      '    <div><span class="k">ConnectWise Billing Status:</span> <span class="v">' + (r.live_billing_status ? e(r.live_billing_status) : (r.status === 'submitted' ? '<span style="color:#8A93A3;">unavailable right now</span>' : '—')) + '</span></div>' +
+      '    <div><span class="k">ConnectWise Billing Status:</span> <span class="v">' + (r.live_billing_status ? e(r.live_billing_status) : (r.status === 'submitted' ? '<span style="color:#5A6275;">unavailable right now</span>' : '—')) + '</span></div>' +
       '    <div><span class="k">Emailed Invoices:</span> <span class="v">' + (r.invoices_emailed ? 'Yes' : 'No') + '</span></div>' +
       '    <div><span class="k">Sent By:</span> <span class="v">' + e(r.rep_name) + '</span></div>' +
       (r.cw_company_id ? '    <div><span class="k">ConnectWise:</span> <span class="v">Company #' + r.cw_company_id + ' / Contact #' + r.cw_contact_id + '</span></div>' : '') +
@@ -108,7 +108,7 @@
       '  </div>' +
 
       '  <div class="sig-block">' +
-      '    <div class="sig-image">' + (r.signature_data ? '<img src="' + e(r.signature_data) + '" alt="Customer signature" />' : '<div style="color:#8A93A3;font-size:11px;">No signature on file</div>') + '</div>' +
+      '    <div class="sig-image">' + (r.signature_data ? '<img src="' + e(r.signature_data) + '" alt="Customer signature" />' : '<div style="color:#5A6275;font-size:11px;">No signature on file</div>') + '</div>' +
       '    <div class="sig-meta">' +
       '      Signed: ' + fmtDateTime(r.signed_at) + '<br>' +
       '      IP Address: ' + e(r.ip_address || 'not recorded') +
