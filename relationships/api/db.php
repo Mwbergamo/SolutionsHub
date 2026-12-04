@@ -1494,6 +1494,70 @@ function relationships_migrate(PDO $pdo): void
         )
     SQL);
     $pdo->exec('CREATE INDEX IF NOT EXISTS idx_meeting_attendees_meeting ON meeting_attendees(meeting_id)');
+
+    // Sherweb (Cumulus) Microsoft 365 renewals -- added 2026-12-04, per
+    // Michael. See sherweb-core.php for the whole design. Synced data, not
+    // source: rebuilt by the nightly sync (sherweb-cron.php) or an admin's
+    // "Sync now", except sherweb_customer_links, which holds the manual
+    // "this Sherweb account is this client" pins and survives every sync.
+    //   sherweb_customers.customer_id  -- the matched Relationships customer
+    //                                     (NULL = unmatched / ignored).
+    //   sherweb_customers.match_method -- 'manual' | 'name' | 'contains' |
+    //                                     'ignored' | '' (no match).
+    //   sherweb_customers.queued       -- 1 while a sync still has to fetch
+    //                                     this account's subscriptions.
+    //   sherweb_subscriptions.term_end_date -- last day of the commitment
+    //                                     term ("YYYY-MM-DD"); auto_renew 0 =
+    //                                     will not renew (cancelling), NULL =
+    //                                     no commitment term at all.
+    $pdo->exec(<<<'SQL'
+        CREATE TABLE IF NOT EXISTS sherweb_customers (
+            sherweb_id TEXT PRIMARY KEY,
+            display_name TEXT NOT NULL DEFAULT '',
+            path_json TEXT,
+            suspended_on TEXT,
+            city TEXT,
+            region TEXT,
+            customer_id INTEGER REFERENCES customers(id) ON DELETE SET NULL,
+            match_method TEXT NOT NULL DEFAULT '',
+            queued INTEGER NOT NULL DEFAULT 0,
+            seen_at TEXT,
+            synced_at TEXT,
+            sync_error TEXT
+        )
+    SQL);
+    $pdo->exec('CREATE INDEX IF NOT EXISTS idx_sherweb_customers_customer ON sherweb_customers(customer_id)');
+    $pdo->exec(<<<'SQL'
+        CREATE TABLE IF NOT EXISTS sherweb_subscriptions (
+            id TEXT PRIMARY KEY,
+            sherweb_customer_id TEXT NOT NULL,
+            product_name TEXT NOT NULL DEFAULT '',
+            description TEXT NOT NULL DEFAULT '',
+            sku TEXT NOT NULL DEFAULT '',
+            quantity INTEGER NOT NULL DEFAULT 0,
+            purchase_date TEXT,
+            term_type TEXT,
+            term_end_date TEXT,
+            auto_renew INTEGER,
+            renewal_date TEXT,
+            scheduled_quantity INTEGER,
+            renew_to_est INTEGER NOT NULL DEFAULT 0,
+            est_status TEXT NOT NULL DEFAULT '',
+            vendor_name TEXT NOT NULL DEFAULT '',
+            is_microsoft INTEGER NOT NULL DEFAULT 0,
+            synced_at TEXT
+        )
+    SQL);
+    $pdo->exec('CREATE INDEX IF NOT EXISTS idx_sherweb_subscriptions_customer ON sherweb_subscriptions(sherweb_customer_id)');
+    $pdo->exec('CREATE INDEX IF NOT EXISTS idx_sherweb_subscriptions_term_end ON sherweb_subscriptions(term_end_date)');
+    $pdo->exec(<<<'SQL'
+        CREATE TABLE IF NOT EXISTS sherweb_customer_links (
+            sherweb_id TEXT PRIMARY KEY,
+            customer_id INTEGER REFERENCES customers(id) ON DELETE CASCADE,
+            linked_by TEXT NOT NULL DEFAULT '',
+            linked_at TEXT NOT NULL DEFAULT (datetime('now'))
+        )
+    SQL);
 }
 
 /**

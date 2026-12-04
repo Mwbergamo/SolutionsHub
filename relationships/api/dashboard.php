@@ -86,6 +86,7 @@ require_once __DIR__ . '/connectwise-billing-sync-core.php';
 require_once __DIR__ . '/connectwise-ticket-history-sync-core.php';
 require_once __DIR__ . '/connectwise-contacts-sync-core.php';
 require_once __DIR__ . '/opportunity-scoring.php';
+require_once __DIR__ . '/sherweb-core.php';
 
 $pdo = relationships_db();
 relationships_require_login($pdo);
@@ -461,6 +462,18 @@ if ($action === 'overview') {
         ['key' => 'meetings_this_week', 'label' => 'Meetings Set This Week', 'value' => $meetingsThisWeek, 'format' => 'count'],
         ['key' => 'top_clients', 'label' => 'Top 50 Clients YTD', 'value' => $topClientsCount, 'format' => 'launch', 'generated_at' => $topClientsMeta['last_synced']],
     ];
+
+    // "M365 Renewals" gauge -- added 2026-12-04 per Michael: how many
+    // clients have a Microsoft commitment term (from Sherweb) ending in the
+    // next 30 days, and how many of those still need a renewal meeting.
+    // Clicking it opens the renewal board (sherweb.php?action=renewals).
+    // Local data only (synced nightly by sherweb-cron.php); never allowed
+    // to break the rest of the dashboard.
+    try {
+        $gauges[] = relationships_sherweb_gauge($pdo, $allowedTerritories);
+    } catch (Throwable $e) {
+        error_log('Sherweb renewals gauge failed: ' . $e->getMessage());
+    }
 
     // Whether the bulk ConnectWise backfill of existing OutGrow dates (see
     // outgrow.php's 'backfill_all') is due -- never run, or last attempted

@@ -3985,3 +3985,100 @@ table.top-clients-table tr:first-child td { font-weight: 600; }
   display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
   font-size: 12px; color: oklch(0.85 0.01 255);
 }
+
+/* Microsoft 365 renewals from Sherweb (added 2026-12-04) -- the front-page
+   renewal board (renewalsPanelHtml()) and each client's own Microsoft 365
+   Licenses card (sherwebCustomerPanelHtml()). Same red / amber / blue /
+   green convention as the rest of this app: red = 7 days or less, amber =
+   14 or less, blue = within the window, green = meeting already set. */
+.renewals-panel {
+  margin-top: 16px;
+  background: oklch(0.19 0.014 255);
+  border: 1px solid oklch(0.26 0.02 255);
+  border-radius: 16px;
+  padding: 14px 16px 16px;
+}
+.renewals-panel-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.renewals-panel-sub { font-size: 11.5px; font-weight: 500; color: oklch(0.6 0.012 255); text-transform: none; letter-spacing: 0; }
+.renewals-admin-actions { display: flex; gap: 8px; }
+.renewals-sync-msg { font-size: 12px; color: oklch(0.78 0.08 255); margin-bottom: 8px; }
+.renewal-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+.renewal-card {
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 12px 14px;
+  background: oklch(0.22 0.02 255);
+  border: 1px solid oklch(0.3 0.02 255);
+  border-left: 4px solid oklch(0.6 0.12 255);
+  border-radius: 12px;
+}
+.renewal-card.urgent { border-left-color: oklch(0.65 0.19 27); }
+.renewal-card.soon { border-left-color: oklch(0.75 0.15 80); }
+.renewal-card.handled { border-left-color: oklch(0.68 0.14 155); opacity: .85; }
+.renewal-card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.renewal-card-name {
+  font: inherit; font-size: 14.5px; font-weight: 700; color: white;
+  background: none; border: 0; padding: 0; text-align: left; cursor: pointer;
+}
+.renewal-card-name:hover { text-decoration: underline; }
+.renewal-days {
+  flex: none; font-size: 10.5px; font-weight: 700; letter-spacing: .02em; text-transform: uppercase;
+  padding: 2px 8px; border-radius: 999px;
+  color: oklch(0.82 0.08 255); background: oklch(0.28 0.05 255);
+}
+.renewal-days.urgent { color: oklch(0.85 0.1 27); background: oklch(0.32 0.09 27); }
+.renewal-days.soon { color: oklch(0.88 0.1 80); background: oklch(0.32 0.07 80); }
+.renewal-card-meta { font-size: 12px; color: oklch(0.65 0.012 255); }
+.renewal-cancel-flag { color: oklch(0.75 0.16 27); font-weight: 700; }
+.renewal-subs { display: flex; flex-direction: column; gap: 6px; }
+.renewal-sub { padding: 6px 8px; background: oklch(0.19 0.015 255); border-radius: 8px; }
+.renewal-sub.cancelling { box-shadow: inset 2px 0 0 oklch(0.65 0.19 27); }
+.renewal-sub-name { font-size: 12.5px; font-weight: 600; color: oklch(0.9 0.005 255); }
+.renewal-sub-qty { color: oklch(0.75 0.1 255); }
+.renewal-sub-term {
+  font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em;
+  padding: 1px 6px; border-radius: 999px; color: oklch(0.7 0.02 255); background: oklch(0.28 0.02 255);
+}
+.renewal-sub-meta { margin-top: 2px; font-size: 11.5px; color: oklch(0.62 0.012 255); font-weight: 400; }
+.renewal-status { font-size: 12px; font-weight: 700; }
+.renewal-status.needs { color: oklch(0.75 0.16 27); }
+.renewal-status.set { color: oklch(0.75 0.14 155); }
+.renewal-card-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: auto; }
+.renewals-unmatched, .renewals-accounts {
+  margin-top: 14px; padding-top: 12px; border-top: 1px solid oklch(0.26 0.02 255);
+}
+.renewals-accounts { margin: 0 0 14px; padding: 0 0 12px; border-top: 0; border-bottom: 1px solid oklch(0.26 0.02 255); }
+.renewals-unmatched-title { font-size: 12px; font-weight: 700; color: oklch(0.8 0.1 80); margin-bottom: 8px; }
+.renewals-unmatched-row {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+  padding: 8px 0; border-bottom: 1px dashed oklch(0.26 0.02 255);
+}
+.renewals-unmatched-row.unmatched .renewals-unmatched-name { color: oklch(0.85 0.1 80); }
+.renewals-unmatched-name { font-size: 13px; font-weight: 600; color: oklch(0.88 0.005 255); min-width: 220px; flex: 1 1 260px; }
+.renewals-link { display: flex; gap: 6px; align-items: center; flex: 0 1 460px; }
+.renewals-link .vendor-field-btn, .renewals-unmatched-row > .vendor-field-btn, .renewals-admin-actions .vendor-field-btn { white-space: nowrap; }
+.renewals-link-input { margin: 0; min-width: 200px; flex: 1 1 auto; }
+
+.m365-panel {
+  margin: 0 0 16px;
+  background: oklch(0.19 0.014 255);
+  border: 1px solid oklch(0.26 0.02 255);
+  border-radius: 16px;
+  padding: 14px 16px;
+}
+.m365-panel.alerting { border-color: oklch(0.5 0.14 27); }
+.m365-alert {
+  margin: 8px 0 10px; padding: 8px 10px; border-radius: 8px;
+  font-size: 12.5px; font-weight: 600; color: oklch(0.88 0.08 27); background: oklch(0.25 0.05 27);
+}
+.m365-table { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-top: 8px; }
+.m365-table th {
+  text-align: left; font-size: 10.5px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase;
+  color: oklch(0.55 0.015 255); padding: 6px 8px; border-bottom: 1px solid oklch(0.28 0.02 255);
+}
+.m365-table td { padding: 7px 8px; color: oklch(0.85 0.006 255); border-bottom: 1px solid oklch(0.24 0.015 255); vertical-align: top; }
+.m365-table tr.alerting td { background: oklch(0.22 0.03 27); }
+.m365-table tr.alerting.upcoming td { background: oklch(0.22 0.03 255); }
+@media (max-width: 700px) {
+  .m365-table th:nth-child(3), .m365-table td:nth-child(3) { display: none; }
+  .renewals-link { flex-basis: 100%; }
+}

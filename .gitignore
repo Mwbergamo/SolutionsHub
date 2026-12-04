@@ -97,3 +97,9 @@ Thumbs.db
 /marketing/data/*.sqlite-wal
 /marketing/data/*.sqlite-shm
 /marketing/data/documents/
+
+# Sherweb (Cumulus) API keys + cached bearer token for the M365 renewal
+# cards -- copy relationships/api/sherweb-config.sample.php to
+# sherweb-config.php on the server.
+/relationships/api/sherweb-config.php
+/relationships/data/sherweb-*.json

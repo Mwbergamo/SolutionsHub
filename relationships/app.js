@@ -225,6 +225,21 @@
     todoOverviewData: null, // { bucket, items } | null
     todoOverviewError: null,
 
+    // Front-page "M365 Renewals" gauge + board (api/sherweb.php, added
+    // 2026-12-04) -- see renewalsPanelHtml(). linkDraft: typed client name
+    // per unmatched Sherweb account id (kept here so a re-render doesn't
+    // wipe what an admin is typing).
+    renewals: {
+      open: false, loading: false, data: null, error: null,
+      syncing: false, syncMsg: null,
+      accountsOpen: false, accounts: null,
+      customersLookup: null, lookupRequested: false,
+      linkDraft: {}, linkSaving: null,
+      changing: {} // sherweb id -> true while an admin re-links an already-matched account
+    },
+    // The selected client's own Microsoft 365 Licenses card.
+    sherwebCustomer: { loading: false, data: null, error: null },
+
     // "Top 50" clients modal (added 2026-10-22, per Michael) -- see
     // topClientsModalHtml()/loadTopClients() below. data is the rows
     // array (plus year/generated_at/lookup_error) returned by
@@ -464,6 +479,9 @@
     // (loadTodoList()) once their detail has loaded. Consumed once, same
     // "set then clear" pattern as every other pending*Focus flag here.
     pendingTodoListFocus: false,
+    // Renewal board -> "Schedule renewal meeting": opens that client with
+    // the Log a Meeting form pre-filled. Consumed once in loadMeetings().
+    pendingRenewalMeeting: null, // { customerId, subject, notes } | null
 
     // General (customer-level) To-Do list -- added 2026-10-15 per Michael's
     // To-Do count card on the customer dashboard (api/meetings.php:
@@ -774,6 +792,9 @@
   // yet) -- overlapping calls just both resolve into the same state.
   function loadOverview() {
     if (state.overviewLoading) return;
+    // Keep an open renewal board in step with the gauge (e.g. after a
+    // meeting was just logged from one of its cards).
+    if (state.renewals.open) loadRenewals();
     state.overviewLoading = true;
     state.overviewError = null;
     render();
@@ -1354,6 +1375,12 @@
           state.openMeetingId = state.pendingTaskFocus.meetingId;
           focusTaskId = state.pendingTaskFocus.taskId;
           state.pendingTaskFocus = null;
+        }
+        if (state.pendingRenewalMeeting && Number(state.pendingRenewalMeeting.customerId) === requestFor) {
+          var prm = state.pendingRenewalMeeting;
+          state.pendingRenewalMeeting = null;
+          openRenewalMeetingForm(prm.subject, prm.notes);
+          return;
         }
       } else {
         state.meetingsError = (r.data && r.data.error) || 'Could not load meetings.';
@@ -2435,6 +2462,8 @@
         loadSolutions(id);
         resetAutomateState();
         loadAutomate(id);
+        resetSherwebCustomerState();
+        loadSherwebCustomer(id);
         resetActiveServicesState();
         if (state.pendingFocus) {
           var pf = state.pendingFocus;
@@ -3792,6 +3821,409 @@
     });
     html += '</div></div>';
     return html;
+  }
+
+  // ---- Microsoft 365 renewals from Sherweb (api/sherweb.php) ----------
+  // Added 2026-12-04, per Michael: a front-page gauge ("M365 Renewals <= 30
+  // Days") that opens a board with one card per client whose Microsoft
+  // commitment term (from Sherweb / Cumulus) ends in the next 30 days. A
+  // card reads "Needs meeting" until any meeting is logged for that client
+  // inside the renewal window; its "Schedule renewal meeting" button opens
+  // the client with the Log a Meeting form already filled in (consumed via
+  // pendingRenewalMeeting inside loadMeetings()). Admins also get "Sync
+  // now" and the list of Sherweb accounts that didn't match a client by
+  // name, with a picker to link them. See api/sherweb-core.php.
+
+  // "YYYY-MM-DD" -> "Dec 21, 2026" without new Date(ymd)'s UTC-midnight
+  // off-by-one (see fmtOutgrowDate()'s comment above).
+  var RENEWAL_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function fmtYmdLong(ymd) {
+    if (!ymd) return '';
+    var p = String(ymd).slice(0, 10).split('-');
+    if (p.length !== 3) return String(ymd);
+    return RENEWAL_MONTHS[parseInt(p[1], 10) - 1] + ' ' + parseInt(p[2], 10) + ', ' + p[0];
+  }
+
+  function renewalDaysText(days) {
+    if (days == null) return '';
+    if (days <= 0) return 'Term ends today';
+    if (days === 1) return '1 day left';
+    return days + ' days left';
+  }
+
+  function renewalUrgencyClass(days) {
+    if (days == null) return '';
+    if (days <= 7) return 'urgent';
+    if (days <= 14) return 'soon';
+    return 'upcoming';
+  }
+
+  // One subscription's "what happens at the end of the term" line.
+  function renewalChangeText(s) {
+    if (s.change === 'cancelling') return 'Will NOT auto-renew — ends ' + fmtYmdLong(s.term_end_date);
+    var when = s.renewal_date ? fmtYmdLong(s.renewal_date) : 'the day after ' + fmtYmdLong(s.term_end_date);
+    var txt = 'Auto-renews ' + when;
+    if (s.change === 'quantity_change') txt += ' at ' + s.scheduled_quantity + ' (now ' + s.quantity + ')';
+    if (s.renew_to_est) txt += ' · to Extended Service Term';
+    return txt;
+  }
+
+  function toggleRenewals() {
+    state.renewals.open = !state.renewals.open;
+    render();
+    if (state.renewals.open) loadRenewals();
+  }
+
+  function loadRenewals() {
+    state.renewals.loading = true;
+    state.renewals.error = null;
+    render();
+    apiGet('api/sherweb.php?action=renewals').then(function (r) {
+      state.renewals.loading = false;
+      if (r.data && r.data.ok) {
+        state.renewals.data = r.data;
+        // Keep the gauge's numbers in step with the board without
+        // reloading the whole overview.
+        var gs = (state.overview && state.overview.gauges) || [];
+        for (var gi = 0; gi < gs.length; gi++) {
+          if (gs[gi].key !== 'm365_renewals') continue;
+          gs[gi].value = r.data.cards.length;
+          gs[gi].needs_meeting = r.data.cards.filter(function (c) { return c.status === 'needs_meeting'; }).length;
+          gs[gi].last_synced_at = r.data.last_synced_at;
+        }
+      } else {
+        state.renewals.error = (r.data && r.data.error) || 'Could not load renewals.';
+      }
+      render();
+    }).catch(function () {
+      state.renewals.loading = false;
+      state.renewals.error = 'Could not load renewals — check your connection.';
+      render();
+    });
+  }
+
+  // Admin "Sync now": sync_start, then sync_step until done -- each call a
+  // small batch so no single request runs into the host's time limit.
+  function runRenewalsSync() {
+    if (state.renewals.syncing) return;
+    state.renewals.syncing = true;
+    state.renewals.syncMsg = 'Fetching the Sherweb customer list…';
+    state.renewals.error = null;
+    render();
+    function fail(msg) {
+      state.renewals.syncing = false;
+      state.renewals.syncMsg = null;
+      state.renewals.error = msg;
+      render();
+    }
+    apiPost('api/sherweb.php?action=sync_start', {}).then(function (r) {
+      if (!r.data || !r.data.ok) return fail((r.data && r.data.error) || 'Sync could not start.');
+      var total = r.data.total || 0;
+      var failed = 0;
+      function step() {
+        apiPost('api/sherweb.php?action=sync_step', { limit: 20 }).then(function (s) {
+          if (!s.data) return fail('Sync stopped unexpectedly.');
+          if (s.data.fatal) return fail(s.data.fatal);
+          failed += (s.data.errors || []).length;
+          state.renewals.syncMsg = 'Reading licenses… ' + (total - s.data.remaining) + ' of ' + total + ' customers';
+          render();
+          if (!s.data.done) return step();
+          state.renewals.syncing = false;
+          state.renewals.syncMsg = 'Synced ' + total + ' customers' + (failed ? ' (' + failed + ' could not be read — they keep their previous data)' : '') + '.';
+          state.renewals.accounts = null;
+          loadOverview();
+        }).catch(function () { fail('Sync stopped — check your connection. Run it again to pick up where it left off.'); });
+      }
+      step();
+    }).catch(function () { fail('Sync could not start — check your connection.'); });
+  }
+
+  function loadRenewalAccounts() {
+    apiGet('api/sherweb.php?action=accounts').then(function (r) {
+      if (r.data && r.data.ok) state.renewals.accounts = r.data.accounts;
+      else state.renewals.error = (r.data && r.data.error) || 'Could not load Sherweb accounts.';
+      render();
+    });
+    if (!state.renewals.customersLookup) {
+      apiGet('api/sherweb.php?action=customers_lookup').then(function (r) {
+        if (r.data && r.data.ok) { state.renewals.customersLookup = r.data.customers; render(); }
+      });
+    }
+  }
+
+  // customerId: a number (link), 0 ("not a client"), or null (clear the pin).
+  function saveRenewalLink(sherwebId, customerId) {
+    state.renewals.linkSaving = sherwebId;
+    state.renewals.error = null;
+    render();
+    apiPost('api/sherweb.php?action=link', { sherweb_id: sherwebId, customer_id: customerId }).then(function (r) {
+      state.renewals.linkSaving = null;
+      if (!r.data || !r.data.ok) {
+        state.renewals.error = (r.data && r.data.error) || 'Could not save that link.';
+        render();
+        return;
+      }
+      delete state.renewals.linkDraft[sherwebId];
+      delete state.renewals.changing[sherwebId];
+      state.renewals.accounts = null;
+      if (state.renewals.accountsOpen) loadRenewalAccounts();
+      loadOverview();
+    }).catch(function () {
+      state.renewals.linkSaving = null;
+      state.renewals.error = 'Could not save that link — check your connection.';
+      render();
+    });
+  }
+
+  // Typed client name (from the datalist) -> customer id, exact match only.
+  function renewalLookupCustomerId(name) {
+    var want = String(name || '').trim().toLowerCase();
+    var list = state.renewals.customersLookup || [];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].name.toLowerCase() === want) return list[i].id;
+    }
+    return null;
+  }
+
+  // Subject + notes for the pre-filled Log a Meeting form. The notes are
+  // also the body of the Outlook invite when the rep invites the client,
+  // so they're written for the client to read (no internal jargon).
+  function renewalMeetingDraft(customerName, subs) {
+    var lines = (subs || []).map(function (s) {
+      var end = s.change === 'cancelling' ? 'ends ' + fmtYmdLong(s.term_end_date) + ' and is not set to renew'
+        : 'renews ' + (s.renewal_date ? fmtYmdLong(s.renewal_date) : 'after ' + fmtYmdLong(s.term_end_date)) +
+          (s.change === 'quantity_change' ? ' (scheduled to change to ' + s.scheduled_quantity + ')' : '');
+      return '• ' + s.quantity + ' × ' + s.product_name + ' — ' + (s.term_type ? s.term_type.toLowerCase() + ' term ' : '') + end;
+    });
+    return {
+      subject: 'Microsoft 365 Renewal Review – ' + customerName,
+      notes: 'Your Microsoft 365 licenses coming up for renewal:\n' + lines.join('\n') +
+        '\n\nLet’s review who is using each license, whether the current plans still fit your team, and any seats to add or remove before the renewal date.'
+    };
+  }
+
+  function scheduleRenewalMeeting(customerId) {
+    var data = state.renewals.data;
+    var card = null;
+    (data && data.cards || []).forEach(function (c) { if (c.customer_id === customerId) card = c; });
+    var draft = card ? renewalMeetingDraft(card.customer_name, card.subscriptions) : null;
+    state.pendingRenewalMeeting = { customerId: customerId, subject: draft ? draft.subject : '', notes: draft ? draft.notes : '' };
+    state.view = 'dashboard';
+    selectCustomer(customerId);
+  }
+
+  // Open the (already loaded) client's Log a Meeting form, pre-filled.
+  function openRenewalMeetingForm(subject, notes) {
+    state.meetingAddOpen = true;
+    state.meetingDraftSubject = subject;
+    state.meetingDraftNotes = notes;
+    state.meetingDraftDate = outgrowTodayYmd();
+    state.meetingsError = null;
+    render();
+    var form = document.querySelector('.meeting-add-form');
+    if (form) form.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  function renewalSubLineHtml(s) {
+    return '<div class="renewal-sub' + (s.change === 'cancelling' ? ' cancelling' : '') + '">' +
+      '<div class="renewal-sub-name"><span class="renewal-sub-qty">' + s.quantity + ' ×</span> ' + escapeHtml(s.product_name) +
+        (s.term_type ? ' <span class="renewal-sub-term">' + escapeHtml(s.term_type) + '</span>' : '') + '</div>' +
+      '<div class="renewal-sub-meta">Term ends ' + escapeHtml(fmtYmdLong(s.term_end_date)) + ' · ' + escapeHtml(renewalChangeText(s)) + '</div>' +
+    '</div>';
+  }
+
+  function renewalsPanelHtml() {
+    var rs = state.renewals;
+    if (!rs.open) return '';
+    var d = rs.data;
+    var html = '<div class="renewals-panel">';
+    html += '<div class="renewals-panel-head">' +
+      '<div>' +
+        '<div class="todo-overview-panel-title">Microsoft 365 Renewals — next ' + (d ? d.warning_days : 30) + ' days</div>' +
+        '<div class="renewals-panel-sub">' + (d && d.last_synced_at ? 'From Sherweb · synced ' + escapeHtml(fmtTimestamp(d.last_synced_at)) : 'From Sherweb · not synced yet') +
+          (d ? ' · ' + escapeHtml((d.alert_term_types || []).join(' / ')) + ' terms' : '') + '</div>' +
+      '</div>' +
+      (d && d.is_admin ? '<div class="renewals-admin-actions">' +
+        '<button type="button" class="vendor-field-btn secondary" data-action="renewals-accounts-toggle">' + (rs.accountsOpen ? 'Hide Sherweb accounts' : 'Sherweb accounts') + '</button>' +
+        '<button type="button" class="vendor-field-btn primary" data-action="renewals-sync"' + (rs.syncing || !d.configured ? ' disabled' : '') + '>' + (rs.syncing ? 'Syncing…' : 'Sync now') + '</button>' +
+      '</div>' : '') +
+    '</div>';
+    if (rs.syncMsg) html += '<div class="renewals-sync-msg">' + escapeHtml(rs.syncMsg) + '</div>';
+    if (rs.error) html += '<div class="error-banner">' + escapeHtml(rs.error) + '</div>';
+    if (rs.loading && !d) return html + '<div class="loading">Loading…</div></div>';
+    if (!d) return html + '</div>';
+    if (!d.configured) {
+      html += '<div class="roster-empty">Sherweb isn’t connected yet — an admin needs to fill in relationships/api/sherweb-config.php on the server.</div>';
+    }
+
+    if (rs.accountsOpen && d.is_admin) html += renewalAccountsHtml();
+
+    var cards = d.cards || [];
+    if (cards.length === 0) {
+      html += '<div class="roster-empty">No Microsoft renewals in the next ' + d.warning_days + ' days.</div>';
+    } else {
+      html += '<div class="renewal-cards">';
+      cards.forEach(function (c) {
+        var set = c.status === 'meeting_set';
+        html += '<div class="renewal-card ' + (set ? 'handled' : renewalUrgencyClass(c.days_left)) + '">' +
+          '<div class="renewal-card-head">' +
+            '<button type="button" class="renewal-card-name" data-action="renewal-open-customer" data-customer="' + c.customer_id + '">' + escapeHtml(c.customer_name) + '</button>' +
+            '<span class="renewal-days ' + renewalUrgencyClass(c.days_left) + '">' + escapeHtml(renewalDaysText(c.days_left)) + '</span>' +
+          '</div>' +
+          '<div class="renewal-card-meta">' + c.license_count + ' license' + (c.license_count === 1 ? '' : 's') +
+            (c.subscriptions.length > 1 ? ' across ' + c.subscriptions.length + ' products' : '') + ' up for renewal' +
+            (c.cancelling_count ? ' · <span class="renewal-cancel-flag">' + c.cancelling_count + ' not auto-renewing</span>' : '') +
+            (c.territory_name ? ' · ' + escapeHtml(c.territory_name) : '') + '</div>' +
+          '<div class="renewal-subs">' + c.subscriptions.map(renewalSubLineHtml).join('') + '</div>' +
+          (set
+            ? '<div class="renewal-status set">✓ Meeting set: ' + escapeHtml(c.meeting.subject) + ' · ' + escapeHtml(fmtYmdLong(c.meeting.meeting_date)) + '</div>'
+            : '<div class="renewal-status needs">Needs a renewal meeting</div>') +
+          '<div class="renewal-card-actions">' +
+            (set ? '' : '<button type="button" class="vendor-field-btn primary" data-action="renewal-schedule-meeting" data-customer="' + c.customer_id + '">Schedule renewal meeting</button>') +
+            '<button type="button" class="vendor-field-btn secondary" data-action="renewal-open-customer" data-customer="' + c.customer_id + '">Open client</button>' +
+          '</div>' +
+        '</div>';
+      });
+      html += '</div>';
+    }
+
+    // Admins: renewals on Sherweb accounts that didn't match any client.
+    var un = d.unmatched || [];
+    if (d.is_admin && un.length) {
+      html += '<div class="renewals-unmatched">' +
+        '<div class="renewals-unmatched-title">Not matched to a client (' + un.length + ') — link them so their renewals get a card</div>';
+      un.forEach(function (u) {
+        html += '<div class="renewals-unmatched-row">' +
+          '<div class="renewals-unmatched-name">' + escapeHtml(u.sherweb_name) +
+            '<div class="renewal-sub-meta">' + u.subscriptions.map(function (s) { return s.quantity + ' × ' + escapeHtml(s.product_name) + ', ends ' + escapeHtml(fmtYmdLong(s.term_end_date)); }).join('; ') + '</div>' +
+          '</div>' +
+          renewalLinkPickerHtml(u.sherweb_customer_id) +
+        '</div>';
+      });
+      html += '</div>';
+    } else if (d.is_admin && d.unmatched_count === 0 && cards.length) {
+      html += '<div class="renewals-panel-sub" style="margin-top:10px">Every Sherweb account with a renewal coming is matched to a client.</div>';
+    }
+    if (d.is_admin) html += renewalCustomerDatalistHtml();
+    html += '</div>';
+    return html;
+  }
+
+  function renewalLinkPickerHtml(sherwebId) {
+    if (!state.renewals.customersLookup) {
+      if (!state.renewals.lookupRequested) {
+        state.renewals.lookupRequested = true;
+        setTimeout(function () {
+          apiGet('api/sherweb.php?action=customers_lookup').then(function (r) {
+            if (r.data && r.data.ok) { state.renewals.customersLookup = r.data.customers; render(); }
+          });
+        }, 0);
+      }
+      return '<div class="renewals-link"><span class="renewal-sub-meta">Loading clients…</span></div>';
+    }
+    var saving = state.renewals.linkSaving === sherwebId;
+    return '<div class="renewals-link">' +
+      '<input type="text" class="meeting-form-input renewals-link-input" list="renewalsCustomerList" placeholder="Type the client’s name…" ' +
+        'data-renewal-link="' + escapeHtml(sherwebId) + '" value="' + escapeHtml(state.renewals.linkDraft[sherwebId] || '') + '">' +
+      '<button type="button" class="vendor-field-btn primary" data-action="renewal-link-save" data-sherweb="' + escapeHtml(sherwebId) + '"' + (saving ? ' disabled' : '') + '>' + (saving ? 'Saving…' : 'Link') + '</button>' +
+      '<button type="button" class="vendor-field-btn secondary" data-action="renewal-link-ignore" data-sherweb="' + escapeHtml(sherwebId) + '" title="Internal / test tenant -- never raise a card for it"' + (saving ? ' disabled' : '') + '>Not a client</button>' +
+    '</div>';
+  }
+
+  function renewalCustomerDatalistHtml() {
+    var list = state.renewals.customersLookup;
+    if (!list) return '';
+    return '<datalist id="renewalsCustomerList">' + list.map(function (c) { return '<option value="' + escapeHtml(c.name) + '"></option>'; }).join('') + '</datalist>';
+  }
+
+  // Admin view of every Sherweb account and how it matched.
+  function renewalAccountsHtml() {
+    var rs = state.renewals;
+    if (!rs.accounts) return '<div class="loading">Loading Sherweb accounts…</div>';
+    var METHOD = { manual: 'Linked by hand', name: 'Matched by name', contains: 'Matched by partial name', ignored: 'Not a client', '': 'Unmatched' };
+    var html = '<div class="renewals-accounts">';
+    html += '<div class="renewals-unmatched-title">Sherweb accounts (' + rs.accounts.length + ')</div>';
+    rs.accounts.forEach(function (a) {
+      var unmatched = a.customer_id == null && a.match_method !== 'ignored';
+      html += '<div class="renewals-unmatched-row' + (unmatched ? ' unmatched' : '') + '">' +
+        '<div class="renewals-unmatched-name">' + escapeHtml(a.name) + (a.suspended ? ' <span class="renewal-sub-term">Suspended</span>' : '') +
+          '<div class="renewal-sub-meta">' + escapeHtml(METHOD[a.match_method] || a.match_method) +
+            (a.customer_name ? ' → ' + escapeHtml(a.customer_name) : '') + ' · ' + a.subscription_count + ' subscription' + (a.subscription_count === 1 ? '' : 's') +
+            (a.sync_error ? ' · <span class="renewal-cancel-flag">last read failed: ' + escapeHtml(a.sync_error) + '</span>' : '') +
+          '</div>' +
+        '</div>' +
+        (a.match_method === 'manual' || a.match_method === 'ignored'
+          ? '<button type="button" class="vendor-field-btn secondary" data-action="renewal-link-clear" data-sherweb="' + escapeHtml(a.sherweb_id) + '" title="Remove the manual link and go back to matching by name">Undo</button>'
+          : (unmatched || rs.changing[a.sherweb_id]
+            ? renewalLinkPickerHtml(a.sherweb_id)
+            : '<button type="button" class="vendor-field-btn secondary" data-action="renewal-link-change" data-sherweb="' + escapeHtml(a.sherweb_id) + '">Wrong match?</button>')) +
+      '</div>';
+    });
+    return html + '</div>';
+  }
+
+  // ---- A client's own "Microsoft 365 Licenses" card (customer dashboard)
+
+  function resetSherwebCustomerState() {
+    state.sherwebCustomer = { loading: false, data: null, error: null };
+  }
+
+  function loadSherwebCustomer(customerId) {
+    var requestFor = Number(customerId);
+    state.sherwebCustomer.loading = true;
+    apiGet('api/sherweb.php?action=customer&customer_id=' + encodeURIComponent(customerId)).then(function (r) {
+      if (!state.selectedCustomer || Number(state.selectedCustomer.customer.id) !== requestFor) return;
+      state.sherwebCustomer.loading = false;
+      if (r.data && r.data.ok) state.sherwebCustomer.data = r.data;
+      else state.sherwebCustomer.error = (r.data && r.data.error) || null;
+      render();
+    }).catch(function () {
+      if (!state.selectedCustomer || Number(state.selectedCustomer.customer.id) !== requestFor) return;
+      state.sherwebCustomer.loading = false;
+      render();
+    });
+  }
+
+  // Renders nothing for a client with no Sherweb account -- most of the
+  // portfolio may not buy licenses through Sherweb, and an empty card on
+  // every one of them would just be noise.
+  function sherwebCustomerPanelHtml(customer) {
+    var sc = state.sherwebCustomer;
+    var d = sc && sc.data;
+    if (!d || !d.matched) return '';
+    var subs = d.subscriptions || [];
+    var alerting = subs.filter(function (s) { return s.alerting; });
+    var html = '<div class="m365-panel' + (alerting.length ? ' alerting' : '') + '">' +
+      '<div class="meetings-panel-header">' +
+        '<div class="roster-title">Microsoft 365 Licenses <span class="renewals-panel-sub">via Sherweb' + (d.last_synced_at ? ' · synced ' + escapeHtml(fmtTimestamp(d.last_synced_at)) : '') + '</span></div>' +
+        (alerting.length ? '<button type="button" class="meetings-add-btn" data-action="renewal-schedule-from-customer" data-customer="' + customer.id + '">Schedule renewal meeting</button>' : '') +
+      '</div>';
+    if (alerting.length) {
+      html += '<div class="m365-alert">' + alerting.length + ' license' + (alerting.length === 1 ? '' : 's') + ' renewing within ' + d.warning_days + ' days — set a meeting to review their needs before the term rolls over.</div>';
+    }
+    if (subs.length === 0) {
+      html += '<div class="roster-empty">No subscriptions on their Sherweb account.</div>';
+    } else {
+      html += '<table class="m365-table"><thead><tr><th>Product</th><th>Qty</th><th>Term</th><th>Term ends</th><th>At renewal</th></tr></thead><tbody>';
+      subs.forEach(function (s) {
+        var cls = s.alerting ? ' class="alerting ' + renewalUrgencyClass(s.days_left) + '"' : '';
+        html += '<tr' + cls + '>' +
+          '<td>' + escapeHtml(s.product_name) + (s.is_microsoft ? '' : ' <span class="renewal-sub-term">' + escapeHtml(s.vendor_name || 'Other') + '</span>') + '</td>' +
+          '<td>' + s.quantity + '</td>' +
+          '<td>' + escapeHtml(s.term_type || 'No commitment') + '</td>' +
+          '<td>' + (s.term_end_date ? escapeHtml(fmtYmdLong(s.term_end_date)) + (s.alerting ? ' <span class="renewal-days ' + renewalUrgencyClass(s.days_left) + '">' + escapeHtml(renewalDaysText(s.days_left)) + '</span>' : '') : '—') + '</td>' +
+          '<td>' + (s.term_end_date ? escapeHtml(renewalChangeText(s)) : '—') + '</td>' +
+        '</tr>';
+      });
+      html += '</tbody></table>';
+    }
+    return html + '</div>';
+  }
+
+  function onRenewalLinkInput(e) {
+    var t = e.target;
+    if (!t || !t.getAttribute || !t.hasAttribute('data-renewal-link')) return;
+    state.renewals.linkDraft[t.getAttribute('data-renewal-link')] = t.value;
   }
 
   function signOut() {
@@ -5265,6 +5697,7 @@
     if (state.overview) {
       return gaugesHtml(state.overview.gauges || []) + leaderboardsHtml(state.overview.leaderboards || []) +
         todoOverviewPanelHtml() +
+        renewalsPanelHtml() +
         (state.overviewListMode === 'outgrow'
           ? outgrowStaleListHtml(state.overview.customers || [])
           : (state.overviewListMode ? customerOverviewListHtml(state.overview.customers || []) : '')) +
@@ -5572,6 +6005,19 @@
             todo3StatHtml('future', 'Future', g.future) +
           '</div>' +
         '</div>';
+      } else if (g.format === 'renewals') {
+        // M365 Renewals (Sherweb) -- toggles the renewal board below the
+        // gauges (renewalsPanelHtml()). Red when any client still needs
+        // its renewal meeting.
+        var rOpen = state.renewals.open;
+        var hint = !g.configured ? 'Not connected yet'
+          : (!g.last_synced_at ? 'Not synced yet'
+          : (g.needs_meeting ? g.needs_meeting + ' need' + (g.needs_meeting === 1 ? 's' : '') + ' a meeting' : (g.value ? 'All have meetings set' : 'Nothing due')));
+        html += '<button type="button" class="gauge-tile gauge-tile-clickable' + (g.needs_meeting ? ' gauge-tile-alert' : '') + (rOpen ? ' active' : '') + '" data-action="toggle-renewals" title="' + (rOpen ? 'Hide renewals' : 'Show renewals') + '">' +
+          '<div class="gauge-label">' + escapeHtml(g.label) + '</div>' +
+          '<div class="gauge-value">' + (g.value == null ? '\u2014' : g.value) + '</div>' +
+          '<div class="gauge-hint">' + escapeHtml(hint) + ' ' + (rOpen ? '\u25b2' : '\u25bc') + '</div>' +
+        '</button>';
       } else if (g.key === 'top_clients') {
         // Opens the Top 50 modal (topClientsModalHtml()) rather than
         // toggling an inline list like the gauges below -- this one's
@@ -6884,6 +7330,7 @@
     var roster = missingRoster(detail);
     var html = '';
 
+    html += sherwebCustomerPanelHtml(detail.customer);
     html += meetingsPanelHtml(detail.customer.id);
     html += meetingTasksPanelHtml();
 
@@ -9546,6 +9993,7 @@
       resetRiskScansState();
       render();
       if (!state.overview) loadOverview();
+      else if (state.renewals.open) loadRenewals(); // a renewal meeting may have just been logged
       loadGlobalTodos();
     } else if (action === 'open-pillar') {
       state.activePillarId = el.getAttribute('data-pillar');
@@ -10130,6 +10578,39 @@
       );
     } else if (action === 'open-customer-todo') {
       openCustomerAtGeneralTodo(parseInt(el.getAttribute('data-customer'), 10));
+    } else if (action === 'toggle-renewals') {
+      toggleRenewals();
+    } else if (action === 'renewals-sync') {
+      runRenewalsSync();
+    } else if (action === 'renewals-accounts-toggle') {
+      state.renewals.accountsOpen = !state.renewals.accountsOpen;
+      render();
+      if (state.renewals.accountsOpen && !state.renewals.accounts) loadRenewalAccounts();
+    } else if (action === 'renewal-open-customer') {
+      state.view = 'dashboard';
+      selectCustomer(parseInt(el.getAttribute('data-customer'), 10));
+    } else if (action === 'renewal-schedule-meeting') {
+      scheduleRenewalMeeting(parseInt(el.getAttribute('data-customer'), 10));
+    } else if (action === 'renewal-schedule-from-customer') {
+      var scSubs = ((state.sherwebCustomer.data && state.sherwebCustomer.data.subscriptions) || []).filter(function (s) { return s.alerting; });
+      var scDraft = renewalMeetingDraft(state.selectedCustomer.customer.name, scSubs);
+      openRenewalMeetingForm(scDraft.subject, scDraft.notes);
+    } else if (action === 'renewal-link-save') {
+      var linkSid = el.getAttribute('data-sherweb');
+      var linkCid = renewalLookupCustomerId(state.renewals.linkDraft[linkSid]);
+      if (!linkCid) {
+        state.renewals.error = 'Pick a client from the list (start typing their name).';
+        render();
+      } else {
+        saveRenewalLink(linkSid, linkCid);
+      }
+    } else if (action === 'renewal-link-change') {
+      state.renewals.changing[el.getAttribute('data-sherweb')] = true;
+      render();
+    } else if (action === 'renewal-link-ignore') {
+      saveRenewalLink(el.getAttribute('data-sherweb'), 0);
+    } else if (action === 'renewal-link-clear') {
+      saveRenewalLink(el.getAttribute('data-sherweb'), null);
     } else if (action === 'toggle-todo-overview') {
       toggleTodoOverview(el.getAttribute('data-bucket'));
     } else if (action === 'riskscan-upload') {
@@ -10286,6 +10767,7 @@
   root.addEventListener('mouseover', onOpportunityMouseOver);
   root.addEventListener('mouseout', onOpportunityMouseOut);
   root.addEventListener('input', onProspectInput);
+  root.addEventListener('input', onRenewalLinkInput);
   root.addEventListener('change', onProspectInput);
   root.addEventListener('change', onProspectFilterCommit);
   root.addEventListener('change', onRiskScanAssignSelectChange);
