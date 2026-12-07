@@ -1603,6 +1603,9 @@ function relationships_migrate(PDO $pdo): void
             synced_at TEXT
         )
     SQL);
+    // segment (added 2026-12-07 after the first live sync): Commercial | Non-profit | Education | Government,
+    // read from the product name -- Microsoft prices the same product per segment.
+    relationships_add_column_if_missing($pdo, 'sherweb_catalog_items', 'segment', "TEXT NOT NULL DEFAULT ''");
     $pdo->exec(<<<'SQL'
         CREATE TABLE IF NOT EXISTS sherweb_customer_links (
             sherweb_id TEXT PRIMARY KEY,

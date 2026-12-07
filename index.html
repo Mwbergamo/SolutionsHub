@@ -895,6 +895,13 @@ document.documentElement.setAttribute('data-theme', 'light');
                 <input value="{{licensesVM.query}}" data-on-input="{{licensesVM.onQueryInput}}" placeholder="e.g. Business Premium, Exchange, Copilot, BitTitan…" style="flex:1;border:none;outline:none;background:transparent;font-family:'Inter',sans-serif;font-size:14.5px;color:var(--cbt-text-on-light-primary);padding:12px 0;">
               </div>
 
+              <sc-if value="{{licensesVM.hasSegChips}}" hint-placeholder-val="{{false}}">
+                <div style="margin-top:12px;display:flex;flex-wrap:wrap;gap:8px;">
+                  <sc-for list="{{licensesVM.segChips}}" as="chip" hint-placeholder-count="3">
+                    <button data-on-click="{{chip.onClick}}" style="{{chip.chipStyle}}">{{chip.label}}</button>
+                  </sc-for>
+                </div>
+              </sc-if>
               <sc-if value="{{licensesVM.hasTermChips}}" hint-placeholder-val="{{false}}">
                 <div style="margin-top:12px;display:flex;flex-wrap:wrap;gap:8px;">
                   <sc-for list="{{licensesVM.termChips}}" as="chip" hint-placeholder-count="3">
@@ -922,6 +929,9 @@ document.documentElement.setAttribute('data-theme', 'light');
                     <div style="flex:1 1 260px;min-width:0;">
                       <div style="font-weight:700;font-size:14.5px;color:var(--cbt-text-on-light-primary);">{{row.name}}</div>
                       <div style="margin-top:3px;font-size:11.5px;color:var(--cbt-text-on-light-muted);font-family:'JetBrains Mono',monospace;">{{row.sub}}</div>
+                      <sc-if value="{{row.hasSetup}}" hint-placeholder-val="{{false}}">
+                        <div style="margin-top:4px;font-size:11.5px;color:var(--cbt-text-on-light-muted);">{{row.setupText}}</div>
+                      </sc-if>
                       <sc-if value="{{row.hasCost}}" hint-placeholder-val="{{false}}">
                         <div style="margin-top:4px;font-size:11.5px;font-weight:700;color:#926911;">{{row.costText}}</div>
                       </sc-if>
@@ -934,9 +944,6 @@ document.documentElement.setAttribute('data-theme', 'light');
                     </sc-if>
                     <sc-if value="{{row.hasOneTime}}" hint-placeholder-val="{{false}}">
                       <div style="text-align:right;"><div style="font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--cbt-text-on-light-muted);">One-time</div><div style="font-size:14px;font-weight:700;color:var(--cbt-text-on-light-primary);">{{row.oneTimeText}}</div><div style="font-size:11px;color:var(--cbt-text-on-light-muted);">{{row.unit}}</div></div>
-                    </sc-if>
-                    <sc-if value="{{row.hasSetup}}" hint-placeholder-val="{{false}}">
-                      <div style="font-size:11.5px;color:var(--cbt-text-on-light-muted);">{{row.setupText}}</div>
                     </sc-if>
                     <div style="display:flex;align-items:center;gap:8px;">
                       <button data-on-click="{{row.dec}}" aria-label="Fewer" style="width:30px;height:30px;border-radius:999px;background:var(--cbt-bg-control-3);border:none;color:var(--cbt-text-on-dark-primary);font-size:17px;font-weight:700;cursor:pointer;line-height:1;">−</button>
@@ -2129,7 +2136,7 @@ document.documentElement.setAttribute('data-theme', 'light');
 </script>
 
 <script src="assets/clyde/clyde-season.js?v=1"></script>
-<script src="app.js?v=cb2"></script>
+<script src="app.js?v=cb3"></script>
 <script src="camera-plan.js?v=3"></script>
 <script src="solution-save.js?v=5"></script>
 <script src="runtime.js?v=62c06d5"></script>

@@ -31,7 +31,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/sherweb-core.php';
 
-const RELATIONSHIPS_SHERWEB_PRICING_BATCH = 50;
+const RELATIONSHIPS_SHERWEB_PRICING_BATCH = 100;
 
 function relationships_sherweb_catalog_customer(PDO $pdo): string
 {
@@ -53,6 +53,44 @@ function relationships_sherweb_catalog_customer(PDO $pdo): string
     return (string) $id;
 }
 
+/** English value of a [ { culture, value } ] list, else the first non-empty value. '' when it isn't one. */
+function relationships_sherweb_localized(array $list): string
+{
+    $first = '';
+    foreach ($list as $e) {
+        if (!is_array($e) || !isset($e['value']) || !is_scalar($e['value']) || trim((string) $e['value']) === '') {
+            continue;
+        }
+        $culture = strtolower((string) ($e['culture'] ?? ''));
+        if ($culture === 'en' || str_starts_with($culture, 'en-')) {
+            return trim((string) $e['value']);
+        }
+        if ($first === '') {
+            $first = trim((string) $e['value']);
+        }
+    }
+    return $first;
+}
+
+/**
+ * Microsoft publishes separate price lists per customer segment, and Sherweb puts the segment in the
+ * product name: "(Non-Profit Pricing)", "(Education Student Pricing)", "(Education Faculty Pricing)",
+ * "(Government Pricing)". Anything without one is Commercial.
+ */
+function relationships_sherweb_segment(string $name): string
+{
+    if (preg_match('/\(\s*non-?profit/i', $name)) {
+        return 'Non-profit';
+    }
+    if (preg_match('/\(\s*(education|academic)/i', $name)) {
+        return 'Education';
+    }
+    if (preg_match('/\(\s*(government|gcc)/i', $name)) {
+        return 'Government';
+    }
+    return 'Commercial';
+}
+
 /** First non-empty scalar among $keys in $a. Objects like { type: 'Annual' } / { amount: 9.5 } are unwrapped. */
 function relationships_sherweb_pick(array $a, array $keys)
 {
@@ -61,6 +99,14 @@ function relationships_sherweb_pick(array $a, array $keys)
             continue;
         }
         $v = $a[$k];
+        if (is_array($v) && array_is_list($v)) {
+            // Localised text: [ { culture: 'en', value: '...' }, { culture: 'fr', ... } ] (seen live 2026-12-07)
+            $loc = relationships_sherweb_localized($v);
+            if ($loc !== '') {
+                return $loc;
+            }
+            continue;
+        }
         if (is_array($v)) {
             foreach (['type', 'name', 'value', 'amount', 'displayName'] as $inner) {
                 if (isset($v[$inner]) && is_scalar($v[$inner]) && (string) $v[$inner] !== '') {
@@ -133,15 +179,37 @@ function relationships_sherweb_catalog_item_is_microsoft(array $it): bool
     if ($it['vendor'] !== '' ) {
         return false; // a named non-Microsoft vendor (Acronis, Keeper, ...)
     }
+    // The live catalog (2026-12-07) has no vendor field. Microsoft's New Commerce products carry
+    // "(NCE)" in the name and SW-P-O365 / SW-P-D365 / SW-P-AZ... SKUs.
+    if (stripos($it['name'], '(NCE)') !== false || preg_match('/^SW-P-(O365|D365|M365|AZ|MS|WIN)/i', $it['sku'])) {
+        return true;
+    }
     return relationships_sherweb_is_microsoft(['productName' => $it['name'], 'description' => $it['description'] . ' ' . $it['category']]);
 }
 
-/** POSTs the pricing call in batches. Returns sku => PricingInformationDto. */
+/**
+ * POSTs the pricing call in batches. Returns sku => PricingInformationDto. Sherweb doesn't document
+ * a batch limit, so a batch it rejects (non-fatal error) is split in half and retried; a single SKU
+ * it still rejects is just left unpriced (and so hidden), instead of failing the whole sync.
+ */
 function relationships_sherweb_catalog_prices(string $customerId, array $skus): array
 {
     $prices = [];
-    foreach (array_chunk(array_values($skus), RELATIONSHIPS_SHERWEB_PRICING_BATCH) as $batch) {
-        $resp = relationships_sherweb_request('POST', '/service-provider/v1/customer-catalogs/' . rawurlencode($customerId) . '/catalog-items-pricing', [], ['skus' => $batch]);
+    $queue = array_chunk(array_values($skus), RELATIONSHIPS_SHERWEB_PRICING_BATCH);
+    while ($queue) {
+        $batch = array_shift($queue);
+        try {
+            $resp = relationships_sherweb_request('POST', '/service-provider/v1/customer-catalogs/' . rawurlencode($customerId) . '/catalog-items-pricing', [], ['skus' => $batch]);
+        } catch (RelationshipsSherwebError $e) {
+            if ($e->fatal) {
+                throw $e;
+            }
+            if (count($batch) > 1) {
+                $half = (int) ceil(count($batch) / 2);
+                array_unshift($queue, array_slice($batch, 0, $half), array_slice($batch, $half));
+            }
+            continue;
+        }
         foreach ((array) ($resp['catalogItems'] ?? $resp['items'] ?? []) as $row) {
             if (is_array($row) && isset($row['sku']) && is_array($row['pricingInformation'] ?? null)) {
                 $prices[(string) $row['sku']] = $row['pricingInformation'];
@@ -183,9 +251,9 @@ function relationships_sherweb_catalog_sync(PDO $pdo): array
     try {
         $pdo->exec('DELETE FROM sherweb_catalog_items');
         $ins = $pdo->prepare(
-            'INSERT INTO sherweb_catalog_items (sku, name, description, vendor, category, term, billing_cycle, recurring_fee, setup_fee,
+            'INSERT INTO sherweb_catalog_items (sku, name, description, vendor, category, segment, term, billing_cycle, recurring_fee, setup_fee,
                 currency, cost, is_microsoft, priced, raw_json, synced_at)
-             VALUES (:sku, :n, :d, :v, :c, :t, :bc, :rf, :sf, :cur, :cost, :ms, :p, :raw, :at)'
+             VALUES (:sku, :n, :d, :v, :c, :seg, :t, :bc, :rf, :sf, :cur, :cost, :ms, :p, :raw, :at)'
         );
         foreach ($items as $sku => $it) {
             $p = $prices[$sku] ?? null;
@@ -193,10 +261,10 @@ function relationships_sherweb_catalog_sync(PDO $pdo): array
             $priced += $isPriced ? 1 : 0;
             $ins->execute([
                 ':sku' => $sku, ':n' => mb_substr($it['name'], 0, 300), ':d' => mb_substr($it['description'], 0, 2000),
-                ':v' => $it['vendor'], ':c' => $it['category'], ':t' => $it['term'],
+                ':v' => $it['vendor'], ':c' => $it['category'], ':seg' => relationships_sherweb_segment($it['name']), ':t' => strtolower($it['term']),
                 ':bc' => $isPriced ? strtolower((string) ($p['billingCycle'] ?? '')) : $it['billing_cycle'],
-                ':rf' => $isPriced ? (float) $p['recurringFee'] : null,
-                ':sf' => $isPriced && is_numeric($p['setupFee'] ?? null) ? (float) $p['setupFee'] : null,
+                ':rf' => $isPriced ? round((float) $p['recurringFee'], 4) : null,
+                ':sf' => $isPriced && is_numeric($p['setupFee'] ?? null) ? round((float) $p['setupFee'], 4) : null,
                 ':cur' => $isPriced ? strtoupper((string) ($p['currency'] ?? '')) : '',
                 ':cost' => $it['cost'], ':ms' => $it['is_microsoft'] ? 1 : 0, ':p' => $isPriced ? 1 : 0,
                 ':raw' => json_encode($it['raw'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), ':at' => $now,
@@ -213,38 +281,55 @@ function relationships_sherweb_catalog_sync(PDO $pdo): array
     return ['items' => count($items), 'priced' => $priced];
 }
 
-/** Per-unit prices for display: per month, per year, one-time. Null where it doesn't apply. */
+/** Years covered by one charge for a billing cycle (0 = monthly, null = one-time / unknown). */
+function relationships_sherweb_cycle_years(string $cycle): ?int
+{
+    switch (strtolower($cycle)) {
+        case 'monthly':
+            return 0;
+        case 'yearly': case 'annual': case 'annually':
+            return 1;
+        case 'biennial': case 'biannual':
+            return 2;
+        case 'triennial':
+            return 3;
+        default:
+            return null;
+    }
+}
+
+/**
+ * Per-unit prices for display. Sherweb's recurringFee is the amount charged each billing cycle, so a
+ * triennial (billed-upfront) $5,400 is $1,800/yr and $150/mo. Null where it doesn't apply.
+ */
 function relationships_sherweb_catalog_unit_prices(?float $fee, string $cycle): array
 {
     if ($fee === null) {
         return ['per_month' => null, 'per_year' => null, 'one_time' => null];
     }
-    switch ($cycle) {
-        case 'monthly':
-            return ['per_month' => round($fee, 4), 'per_year' => round($fee * 12, 2), 'one_time' => null];
-        case 'yearly':
-        case 'annual':
-        case 'annually':
-            return ['per_month' => round($fee / 12, 4), 'per_year' => round($fee, 2), 'one_time' => null];
-        case 'once':
-        case 'onetime':
-        case 'one-time':
-            return ['per_month' => null, 'per_year' => null, 'one_time' => round($fee, 2)];
-        default:
-            return ['per_month' => null, 'per_year' => null, 'one_time' => null];
+    $years = relationships_sherweb_cycle_years($cycle);
+    if ($years === 0) {
+        return ['per_month' => round($fee, 4), 'per_year' => round($fee * 12, 2), 'one_time' => null];
     }
+    if ($years !== null) {
+        return ['per_month' => round($fee / ($years * 12), 4), 'per_year' => round($fee / $years, 2), 'one_time' => null];
+    }
+    if (in_array(strtolower($cycle), ['once', 'onetime', 'one-time'], true)) {
+        return ['per_month' => null, 'per_year' => null, 'one_time' => round($fee, 2)];
+    }
+    return ['per_month' => null, 'per_year' => null, 'one_time' => null];
 }
 
 /** What the Hub's Provided Licenses screen loads. */
 function relationships_sherweb_catalog_list(PDO $pdo): array
 {
-    $rows = $pdo->query('SELECT sku, name, description, vendor, category, term, billing_cycle, recurring_fee, setup_fee, currency, cost
+    $rows = $pdo->query('SELECT sku, name, description, vendor, category, segment, term, billing_cycle, recurring_fee, setup_fee, currency, cost
         FROM sherweb_catalog_items WHERE priced = 1 ORDER BY name, term, billing_cycle')->fetchAll(PDO::FETCH_ASSOC);
     $items = array_map(static function (array $r): array {
         $fee = $r['recurring_fee'] === null ? null : (float) $r['recurring_fee'];
         return array_merge([
-            'sku' => $r['sku'], 'name' => $r['name'], 'description' => mb_substr((string) $r['description'], 0, 400),
-            'vendor' => $r['vendor'], 'category' => $r['category'], 'term' => $r['term'],
+            'sku' => $r['sku'], 'name' => $r['name'], 'description' => mb_substr((string) $r['description'], 0, 160),
+            'vendor' => $r['vendor'], 'category' => $r['category'], 'segment' => $r['segment'] ?: 'Commercial', 'term' => $r['term'],
             'billing_cycle' => $r['billing_cycle'], 'fee' => $fee,
             'setup_fee' => $r['setup_fee'] === null ? 0.0 : (float) $r['setup_fee'],
             'currency' => $r['currency'], 'cost' => $r['cost'] === null ? null : (float) $r['cost'],

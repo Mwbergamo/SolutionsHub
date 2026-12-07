@@ -31,7 +31,9 @@ if ($action === 'sync') {
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
         relationships_respond(405, ['ok' => false, 'error' => 'POST required.']);
     }
-    @set_time_limit(280);
+    // The live catalog is several thousand SKUs: 1 catalog call + 1 pricing call per 100, paced ~0.7s apart.
+    @set_time_limit(0);
+    @ignore_user_abort(true);
     try {
         $r = relationships_sherweb_catalog_sync($pdo);
     } catch (RelationshipsSherwebError $e) {
