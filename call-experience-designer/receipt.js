@@ -6,8 +6,10 @@
  * from the link in the service@codebluetechnology.com submission-notice
  * email (see api/public.php's call_experience_send_submit_notification()
  * docblock for why that email links HERE rather than to a second public
- * token). Shows company name, sender, status, and all 4 tracks with an
- * inline player + download link and their date-start/date-stop window.
+ * token). Shows company name, sender, status, and every track (the 4 fixed
+ * ones plus any department messages, 2026-12-07) with an inline player +
+ * download link (named after the track's title), its date window, extension
+ * and the customer's notes/instructions.
  *
  * Authenticated (signed-in rep, same shared Microsoft 365 SSO as the
  * rest of this app) -- unlike record.html, this is NOT reachable by a
@@ -83,6 +85,14 @@
     return (n / (1024 * 1024)).toFixed(1) + ' MB';
   }
 
+  // Same naming rule as the server's call_experience_track_download_name(): the department's title
+  // (what the customer typed) or the fixed label, minus characters a file name can't hold.
+  function downloadName(t) {
+    var base = t.kind === 'department' ? String(t.title || '').trim() : String(t.label || '');
+    base = base.replace(/[\\/:*?"<>|\r\n\t]+/g, ' ').replace(/\s+/g, ' ').replace(/^[ .]+|[ .]+$/g, '');
+    return (base || 'Department message').slice(0, 100) + '.wav';
+  }
+
   function renderError(message, showDashboardLink) {
     root.innerHTML = '<div class="error-banner">' + e(message) +
       (showDashboardLink ? ' <a href="index.html" style="color:#8a2a24;font-weight:700;text-decoration:underline;">Open the dashboard instead →</a>' : '') +
@@ -106,14 +116,20 @@
       var size = t.size_bytes ? ' (' + formatBytes(t.size_bytes) + ')' : '';
       body = '<audio controls preload="none" src="' + src + '"></audio>' +
         '<span style="font-size:12px;color:#5A6472;">' + sourceLabel + size + '</span>' +
-        '<a class="download-link" href="' + downloadSrc + '">Download .wav</a>';
+        '<a class="download-link" href="' + downloadSrc + '">Download ' + e(downloadName(t)) + '</a>';
     }
 
+    // Department messages, extension and notes/instructions -- added 2026-12-07 per Michael.
+    var isDept = t.kind === 'department';
+    var ext = (t.extension || '').trim();
+    var notes = (t.notes || '').trim();
     return '' +
-      '<div class="track-card">' +
-      '  <div class="track-name">' + e(t.label) + '</div>' +
+      '<div class="track-card' + (isDept ? ' dept' : '') + '">' +
+      '  <div class="track-name">' + (isDept ? '<span class="kind-badge">Department</span> ' : '') + e(t.label) +
+      (ext ? ' <span class="ext-badge">Ext. ' + e(ext) + '</span>' : '') + '</div>' +
       '  <div class="track-dates">' + e(dateRange) + '</div>' +
       '  <div class="track-body">' + body + '</div>' +
+      (notes ? '  <div class="track-notes"><div class="k">Instructions</div>' + e(notes).replace(/\n/g, '<br>') + '</div>' : '') +
       '</div>';
   }
 

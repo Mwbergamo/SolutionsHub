@@ -81,6 +81,26 @@
   .submit-btn:disabled { opacity: .6; cursor: default; }
   .submit-btn:hover:not(:disabled) { background: #EFF3FE; }
 
+  /* ---- Department messages + extension/notes (2026-12-07) ---- */
+  .dept-section { margin: 22px 2px 10px; }
+  .dept-section-title { font-family: 'Plus Jakarta Sans', sans-serif; font-size: 15px; font-weight: 700; color: #182857; }
+  .dept-section-sub { font-size: 12.5px; color: #5A6472; margin-top: 3px; line-height: 1.5; }
+  .dept-card { border-left: 4px solid #4D7BD6; margin-left: 14px; }
+  .dept-head { display: flex; gap: 12px; align-items: flex-end; margin-bottom: 12px; }
+  .dept-title-field { flex: 1; min-width: 0; }
+  .dept-delete { background: none; border: 1px solid #F0C7C4; color: #A92321; font-size: 12.5px; font-weight: 700; padding: 9px 14px; border-radius: 8px; cursor: pointer; font-family: inherit; }
+  .dept-delete:hover:not(:disabled) { background: #FBE6E4; }
+  .dept-delete:disabled { opacity: .5; cursor: default; }
+  .add-dept-btn { display: flex; align-items: center; justify-content: center; gap: 8px; width: calc(100% - 14px); margin: 0 0 22px 14px; padding: 13px 16px; border-radius: 12px; border: 2px dashed #9DB6EA; background: #F5F8FE; color: #2F5BB8; font-size: 14px; font-weight: 700; font-family: inherit; cursor: pointer; }
+  .add-dept-btn:hover:not(:disabled) { background: #EAF0FD; border-color: #4D7BD6; }
+  .add-dept-btn:disabled { opacity: .6; cursor: default; }
+  .add-dept-btn .plus { display: inline-flex; width: 22px; height: 22px; border-radius: 999px; background: #2F5BB8; color: #fff; align-items: center; justify-content: center; font-size: 17px; line-height: 1; }
+  .details-row { display: flex; gap: 12px; margin-top: 14px; flex-wrap: wrap; }
+  .details-row .ext-field { flex: 0 0 130px; }
+  .details-row .notes-field { flex: 1; min-width: 220px; }
+  .notes-input { resize: vertical; min-height: 42px; line-height: 1.45; }
+  .field-label .opt { text-transform: none; letter-spacing: 0; font-weight: 500; color: #8A93A3; }
+
   .footer-contact { text-align: center; font-size: 11.5px; color: #5A6275; margin-top: 20px; }
 </style>
 </head>
@@ -95,6 +115,6 @@
   destroys it mid-playback. See record.js's playTrack()/stopPlayback().
 -->
 <audio id="global-player" style="display:none"></audio>
-<script src="record.js?v=1"></script>
+<script src="record.js?v=2"></script>
 </body>
 </html>

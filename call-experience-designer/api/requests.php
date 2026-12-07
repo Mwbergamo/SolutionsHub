@@ -17,9 +17,11 @@
  *
  * GET  /call-experience-designer/api/requests.php?action=detail&id=1
  *   -> { ok: true, request: { ...same fields..., tracks: [ { track_key,
- *        label, date_start, time_start, date_stop, time_stop, has_file, source,
- *        original_filename, size_bytes, uploaded_at }, ... (4, fixed
- *        order -- see call_experience_track_defs()) ] } }
+ *        kind ('fixed'|'department'), label, title, extension, notes,
+ *        date_start, time_start, date_stop, time_stop, has_file, source,
+ *        original_filename, size_bytes, uploaded_at }, ... ] } }
+ *        -- Main System Greeting, then department messages, then the other
+ *        3 fixed tracks (call_experience_all_tracks(), db.php).
  *   Used by receipt.html -- the authenticated page a rep opens (from the
  *   dashboard, or from the service@ notification email) to review and
  *   play/download what a customer recorded or uploaded.
@@ -65,41 +67,12 @@ const CALL_EXPERIENCE_LOGO_URL = 'https://portal.codebluetechnology.com/assets/e
 const CALL_EXPERIENCE_SITE_BASE = 'https://portal.codebluetechnology.com';
 
 /**
- * The 4 fixed tracks for one request, in call_experience_track_defs()
- * order, merged with whatever call_experience_tracks rows already exist
- * (a track with no row yet -- never recorded/uploaded/dated -- renders
- * as all-null/false). Shared by ?action=list (counts only) and
- * ?action=detail (full array) below.
- *
- * @return list<array{track_key:string,label:string,date_start:?string,time_start:?string,date_stop:?string,time_stop:?string,has_file:bool,source:?string,original_filename:?string,size_bytes:?int,uploaded_at:?string}>
+ * Every track for one request -- the 4 fixed ones plus any department messages the customer added
+ * (2026-12-07), each with title/extension/notes. See call_experience_all_tracks() in db.php.
  */
 function call_experience_track_summary(PDO $pdo, int $requestId): array
 {
-    $stmt = $pdo->prepare('SELECT * FROM call_experience_tracks WHERE request_id = :rid');
-    $stmt->execute([':rid' => $requestId]);
-    $byKey = [];
-    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
-        $byKey[$row['track_key']] = $row;
-    }
-
-    $out = [];
-    foreach (call_experience_track_defs() as $key => $label) {
-        $row = $byKey[$key] ?? null;
-        $out[] = [
-            'track_key' => $key,
-            'label' => $label,
-            'date_start' => $row['date_start'] ?? null,
-            'time_start' => $row['time_start'] ?? null,
-            'date_stop' => $row['date_stop'] ?? null,
-            'time_stop' => $row['time_stop'] ?? null,
-            'has_file' => $row !== null && $row['stored_filename'] !== null,
-            'source' => $row['source'] ?? null,
-            'original_filename' => $row['original_filename'] ?? null,
-            'size_bytes' => ($row !== null && $row['size_bytes'] !== null) ? (int) $row['size_bytes'] : null,
-            'uploaded_at' => $row['uploaded_at'] ?? null,
-        ];
-    }
-    return $out;
+    return call_experience_all_tracks($pdo, $requestId);
 }
 
 function call_experience_request_row(array $r): array
@@ -150,8 +123,13 @@ if ($action === 'detail') {
 if ($action === 'track_audio') {
     $id = isset($_GET['id']) ? (int) $_GET['id'] : 0;
     $trackKey = (string) ($_GET['track'] ?? '');
-    $defs = call_experience_track_defs();
-    if ($id <= 0 || !array_key_exists($trackKey, $defs)) {
+    $track = null;
+    foreach ($id > 0 ? call_experience_all_tracks($pdo, $id) : [] as $t) {
+        if ($t['track_key'] === $trackKey) {
+            $track = $t;
+        }
+    }
+    if ($track === null) {
         call_experience_respond(400, ['ok' => false, 'error' => 'Missing/invalid id or track.']);
     }
     $stmt = $pdo->prepare('SELECT * FROM call_experience_tracks WHERE request_id = :rid AND track_key = :tk');
@@ -166,12 +144,14 @@ if ($action === 'track_audio') {
     }
 
     $download = ($_GET['download'] ?? '') === '1';
-    $filename = str_replace(['"', "\r", "\n"], '', $defs[$trackKey]) . '.wav';
+    // The file is named after what the customer called it (department title) or the fixed label.
+    $filename = call_experience_track_download_name($track);
+    $asciiName = str_replace(['"', '\\'], '', preg_replace('/[^\x20-\x7E]+/', '-', $filename) ?? 'audio.wav');
     while (ob_get_level() > 0) {
         ob_end_clean();
     }
     header('Content-Type: audio/wav');
-    header('Content-Disposition: ' . ($download ? 'attachment' : 'inline') . '; filename="' . $filename . '"');
+    header('Content-Disposition: ' . ($download ? 'attachment' : 'inline') . '; filename="' . $asciiName . '"; filename*=UTF-8\'\'' . rawurlencode($filename));
     header('Content-Length: ' . (string) filesize($path));
     header('X-Content-Type-Options: nosniff');
     header('Cache-Control: private, max-age=60');
@@ -267,7 +247,7 @@ function call_experience_invite_email_html(string $recordUrl): string
         '<tr><td style="padding:20px 24px 8px 24px;">' .
         '<div style="font-size:20px;font-family:Arial,Helvetica,sans-serif;font-weight:800;color:#182857;">Let\'s Set Up Your Phone System Greetings</div>' .
         '<div style="margin-top:8px;font-size:13px;font-family:Arial,Helvetica,sans-serif;color:#5A6472;line-height:1.5;">' .
-        'To finish configuring your phone system, we need four short recordings: your Main System Greeting, Phone Tree Menu, General Holiday Message, and Emergency Message. ' .
+        'To finish configuring your phone system, we need a few short recordings: your Main System Greeting, Phone Tree Menu, General Holiday Message, and Emergency Message, plus a message for any department you\'d like callers to hear (Sales, Billing, and so on). ' .
         'Use the secure page below to record each one right from your browser, or upload your own audio file instead. You can also set an optional start and stop date for any message that should only play during a specific window.' .
         '</div>' .
         '</td></tr>' .

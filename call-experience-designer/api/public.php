@@ -53,6 +53,16 @@
  *   Michael, so each boundary can carry an hour/minute (AM/PM-displayed)
  *   component, not just a date. Any of the 4 may be null.
  *
+ * POST ?action=add_department      { t, title? }        -> { ok, track_key, tracks }
+ * POST ?action=delete_department   { t, track }         -> { ok, tracks }   (deletes its file too)
+ * POST ?action=save_details        { t, track, title?, extension?, notes? } -> { ok, tracks }
+ *   Added 2026-12-07 per Michael: under the Main System Greeting the customer can add department
+ *   messages (any number, up to CALL_EXPERIENCE_MAX_DEPARTMENTS), each titled by them -- the title
+ *   is the file's download name -- and every message (fixed or department) can carry an optional
+ *   extension and notes/instructions that go into the email to service@. upload / clear /
+ *   save_dates / track_audio accept a department key the same as a fixed one. Only fields present
+ *   in a save_details POST change; title only applies to departments.
+ *
  * POST ?action=submit   { t, company_name }
  *   Finalizes the request: stores company_name, flips status to
  *   'submitted', stamps submitted_at/ip_address, and emails
@@ -102,33 +112,42 @@ function call_experience_ensure_track_row(PDO $pdo, int $requestId, string $trac
         ->execute([':rid' => $requestId, ':tk' => $trackKey]);
 }
 
-/** Same track-array shape as requests.php's call_experience_track_summary(), minus the fields only a signed-in rep should see. */
+/** Every track for the customer page (call_experience_all_tracks(), db.php), minus the rep-only upload time. */
 function call_experience_public_track_summary(PDO $pdo, int $requestId): array
 {
-    $stmt = $pdo->prepare('SELECT * FROM call_experience_tracks WHERE request_id = :rid');
-    $stmt->execute([':rid' => $requestId]);
-    $byKey = [];
-    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
-        $byKey[$row['track_key']] = $row;
-    }
+    return array_map(static function (array $t): array {
+        unset($t['uploaded_at']);
+        return $t;
+    }, call_experience_all_tracks($pdo, $requestId));
+}
 
-    $out = [];
-    foreach (call_experience_track_defs() as $key => $label) {
-        $row = $byKey[$key] ?? null;
-        $out[] = [
-            'track_key' => $key,
-            'label' => $label,
-            'date_start' => $row['date_start'] ?? null,
-            'time_start' => $row['time_start'] ?? null,
-            'date_stop' => $row['date_stop'] ?? null,
-            'time_stop' => $row['time_stop'] ?? null,
-            'has_file' => $row !== null && $row['stored_filename'] !== null,
-            'source' => $row['source'] ?? null,
-            'original_filename' => $row['original_filename'] ?? null,
-            'size_bytes' => ($row !== null && $row['size_bytes'] !== null) ? (int) $row['size_bytes'] : null,
-        ];
+/**
+ * The track named $trackKey on this request -- one of the 4 fixed tracks, or a department message
+ * that belongs to THIS request (a department key from another request is rejected). 400s otherwise.
+ */
+function call_experience_require_track(PDO $pdo, int $requestId, string $trackKey): array
+{
+    foreach (call_experience_all_tracks($pdo, $requestId) as $t) {
+        if ($t['track_key'] === $trackKey) {
+            return $t;
+        }
     }
-    return $out;
+    call_experience_respond(400, ['ok' => false, 'error' => 'Unknown message.']);
+}
+
+function call_experience_require_not_submitted(array $r): void
+{
+    if ($r['status'] === 'submitted') {
+        call_experience_respond(409, ['ok' => false, 'error' => 'This request has already been submitted -- recordings can no longer be changed.']);
+    }
+}
+
+/** Content-Disposition with an ASCII fallback name plus the real (UTF-8) name, so titles like "Ext 201 – Front Desk" survive. */
+function call_experience_disposition(string $type, string $filename): string
+{
+    $ascii = preg_replace('/[^\x20-\x7E]+/', '-', $filename) ?? 'audio.wav';
+    $ascii = str_replace(['"', '\\'], '', $ascii);
+    return $type . '; filename="' . $ascii . '"; filename*=UTF-8\'\'' . rawurlencode($filename);
 }
 
 $action = $_GET['action'] ?? ($_POST['action'] ?? '');
@@ -145,10 +164,7 @@ if ($action === 'context') {
 if ($action === 'track_audio') {
     $r = call_experience_load_request_by_token($pdo, (string) ($_GET['t'] ?? ''));
     $trackKey = (string) ($_GET['track'] ?? '');
-    $defs = call_experience_track_defs();
-    if (!array_key_exists($trackKey, $defs)) {
-        call_experience_respond(400, ['ok' => false, 'error' => 'Unknown track.']);
-    }
+    $track = call_experience_require_track($pdo, (int) $r['id'], $trackKey);
     $stmt = $pdo->prepare('SELECT stored_filename FROM call_experience_tracks WHERE request_id = :rid AND track_key = :tk');
     $stmt->execute([':rid' => (int) $r['id'], ':tk' => $trackKey]);
     $t = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -163,7 +179,7 @@ if ($action === 'track_audio') {
         ob_end_clean();
     }
     header('Content-Type: audio/wav');
-    header('Content-Disposition: inline; filename="' . $defs[$trackKey] . '.wav"');
+    header('Content-Disposition: ' . call_experience_disposition('inline', call_experience_track_download_name($track)));
     header('Content-Length: ' . (string) filesize($path));
     header('X-Content-Type-Options: nosniff');
     header('Cache-Control: private, max-age=60');
@@ -177,14 +193,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
 
 if ($action === 'upload') {
     $r = call_experience_load_request_by_token($pdo, (string) ($_POST['t'] ?? ''));
-    if ($r['status'] === 'submitted') {
-        call_experience_respond(409, ['ok' => false, 'error' => 'This request has already been submitted -- recordings can no longer be changed.']);
-    }
+    call_experience_require_not_submitted($r);
     $trackKey = (string) ($_POST['track'] ?? '');
-    $defs = call_experience_track_defs();
-    if (!array_key_exists($trackKey, $defs)) {
-        call_experience_respond(400, ['ok' => false, 'error' => 'Unknown track.']);
-    }
+    call_experience_require_track($pdo, (int) $r['id'], $trackKey);
     $source = (string) ($_POST['source'] ?? 'uploaded');
     if (!in_array($source, ['recorded', 'uploaded'], true)) {
         $source = 'uploaded';
@@ -252,14 +263,9 @@ if ($action === 'upload') {
 
 if ($action === 'clear') {
     $r = call_experience_load_request_by_token($pdo, (string) ($_POST['t'] ?? ''));
-    if ($r['status'] === 'submitted') {
-        call_experience_respond(409, ['ok' => false, 'error' => 'This request has already been submitted -- recordings can no longer be changed.']);
-    }
+    call_experience_require_not_submitted($r);
     $trackKey = (string) ($_POST['track'] ?? '');
-    $defs = call_experience_track_defs();
-    if (!array_key_exists($trackKey, $defs)) {
-        call_experience_respond(400, ['ok' => false, 'error' => 'Unknown track.']);
-    }
+    call_experience_require_track($pdo, (int) $r['id'], $trackKey);
     $requestId = (int) $r['id'];
 
     $stmt = $pdo->prepare('SELECT stored_filename FROM call_experience_tracks WHERE request_id = :rid AND track_key = :tk');
@@ -288,10 +294,7 @@ if ($action === 'save_dates') {
         call_experience_respond(409, ['ok' => false, 'error' => 'This request has already been submitted -- dates can no longer be changed.']);
     }
     $trackKey = (string) ($_POST['track'] ?? '');
-    $defs = call_experience_track_defs();
-    if (!array_key_exists($trackKey, $defs)) {
-        call_experience_respond(400, ['ok' => false, 'error' => 'Unknown track.']);
-    }
+    call_experience_require_track($pdo, (int) $r['id'], $trackKey);
 
     $dateStart = call_experience_normalize_date($_POST['date_start'] ?? null);
     $timeStart = call_experience_normalize_date($_POST['time_start'] ?? null);
@@ -309,6 +312,78 @@ if ($action === 'save_dates') {
     call_experience_respond(200, ['ok' => true, 'tracks' => call_experience_public_track_summary($pdo, $requestId)]);
 }
 
+// Department messages (added 2026-12-07 per Michael) -------------------------------------------
+
+if ($action === 'add_department') {
+    $r = call_experience_load_request_by_token($pdo, (string) ($_POST['t'] ?? ''));
+    call_experience_require_not_submitted($r);
+    $requestId = (int) $r['id'];
+    $count = $pdo->prepare("SELECT COUNT(*) FROM call_experience_tracks WHERE request_id = :rid AND track_key LIKE 'dept\\_%' ESCAPE '\\'");
+    $count->execute([':rid' => $requestId]);
+    if ((int) $count->fetchColumn() >= CALL_EXPERIENCE_MAX_DEPARTMENTS) {
+        call_experience_respond(400, ['ok' => false, 'error' => 'That’s the most department messages one request can hold (' . CALL_EXPERIENCE_MAX_DEPARTMENTS . ').']);
+    }
+    $max = $pdo->prepare('SELECT COALESCE(MAX(sort_order), 0) FROM call_experience_tracks WHERE request_id = :rid');
+    $max->execute([':rid' => $requestId]);
+    $key = 'dept_' . bin2hex(random_bytes(6));
+    $title = mb_substr(trim((string) ($_POST['title'] ?? '')), 0, 80);
+    $pdo->prepare('INSERT INTO call_experience_tracks (request_id, track_key, title, sort_order) VALUES (:rid, :tk, :title, :so)')
+        ->execute([':rid' => $requestId, ':tk' => $key, ':title' => $title !== '' ? $title : null, ':so' => (int) $max->fetchColumn() + 1]);
+    call_experience_respond(200, ['ok' => true, 'track_key' => $key, 'tracks' => call_experience_public_track_summary($pdo, $requestId)]);
+}
+
+if ($action === 'delete_department') {
+    $r = call_experience_load_request_by_token($pdo, (string) ($_POST['t'] ?? ''));
+    call_experience_require_not_submitted($r);
+    $requestId = (int) $r['id'];
+    $trackKey = (string) ($_POST['track'] ?? '');
+    $track = call_experience_require_track($pdo, $requestId, $trackKey);
+    if ($track['kind'] !== 'department') {
+        call_experience_respond(400, ['ok' => false, 'error' => 'Only department messages can be deleted.']);
+    }
+    $stmt = $pdo->prepare('SELECT stored_filename FROM call_experience_tracks WHERE request_id = :rid AND track_key = :tk');
+    $stmt->execute([':rid' => $requestId, ':tk' => $trackKey]);
+    $stored = $stmt->fetchColumn();
+    if (is_string($stored) && $stored !== '' && is_file(call_experience_track_dir($requestId) . '/' . $stored)) {
+        @unlink(call_experience_track_dir($requestId) . '/' . $stored);
+    }
+    $pdo->prepare('DELETE FROM call_experience_tracks WHERE request_id = :rid AND track_key = :tk')->execute([':rid' => $requestId, ':tk' => $trackKey]);
+    call_experience_respond(200, ['ok' => true, 'tracks' => call_experience_public_track_summary($pdo, $requestId)]);
+}
+
+// Title (departments only), extension and notes/instructions for any message. Only the fields sent
+// are changed, so the page can save each box as the customer leaves it.
+if ($action === 'save_details') {
+    $r = call_experience_load_request_by_token($pdo, (string) ($_POST['t'] ?? ''));
+    call_experience_require_not_submitted($r);
+    $requestId = (int) $r['id'];
+    $trackKey = (string) ($_POST['track'] ?? '');
+    $track = call_experience_require_track($pdo, $requestId, $trackKey);
+    $limits = ['title' => 80, 'extension' => 20, 'notes' => 2000];
+    $sets = [];
+    $params = [':rid' => $requestId, ':tk' => $trackKey];
+    foreach ($limits as $field => $max) {
+        if (!array_key_exists($field, $_POST)) {
+            continue;
+        }
+        if ($field === 'title' && $track['kind'] !== 'department') {
+            continue; // the 4 fixed messages keep their own names
+        }
+        $value = trim((string) $_POST[$field]);
+        if (mb_strlen($value) > $max) {
+            call_experience_respond(400, ['ok' => false, 'error' => ucfirst($field) . ' is too long (' . $max . ' characters max).']);
+        }
+        $sets[] = "$field = :$field";
+        $params[":$field"] = $value === '' ? null : $value;
+    }
+    if ($sets) {
+        call_experience_ensure_track_row($pdo, $requestId, $trackKey);
+        $pdo->prepare('UPDATE call_experience_tracks SET ' . implode(', ', $sets) . ", updated_at = datetime('now') WHERE request_id = :rid AND track_key = :tk")
+            ->execute($params);
+    }
+    call_experience_respond(200, ['ok' => true, 'tracks' => call_experience_public_track_summary($pdo, $requestId)]);
+}
+
 if ($action === 'submit') {
     $r = call_experience_load_request_by_token($pdo, (string) ($_POST['t'] ?? ''));
     if ($r['status'] === 'submitted') {
@@ -320,6 +395,18 @@ if ($action === 'submit') {
     }
 
     $requestId = (int) $r['id'];
+    // Department messages: a card left completely empty (no title, file, extension or notes) is just
+    // dropped; one with anything in it needs a title, since the title is how the tech knows what it is.
+    foreach (call_experience_all_tracks($pdo, $requestId) as $t) {
+        if ($t['kind'] !== 'department' || trim((string) $t['title']) !== '') {
+            continue;
+        }
+        if (!$t['has_file'] && trim((string) $t['extension']) === '' && trim((string) $t['notes']) === '') {
+            $pdo->prepare('DELETE FROM call_experience_tracks WHERE request_id = :rid AND track_key = :tk')->execute([':rid' => $requestId, ':tk' => $t['track_key']]);
+            continue;
+        }
+        call_experience_respond(400, ['ok' => false, 'error' => 'Give each department message a title (for example “Sales” or “Billing”) before submitting.', 'track_key' => $t['track_key']]);
+    }
     $ip = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
     $pdo->prepare(
         "UPDATE call_experience_requests
@@ -387,17 +474,23 @@ function call_experience_send_submit_notification(int $requestId, string $compan
         '<strong>Company:</strong> ' . $e($companyName) . '<br>' .
         '<strong>Customer email:</strong> ' . $e($customerEmail) . '<br>' .
         '<strong>Sent by:</strong> ' . $e($repName) . ' (' . $e($repEmail) . ')<br><br>' .
-        'All four messages (whichever were recorded or uploaded) are ready to review, play, and download.' .
+        'Every message below (whichever were recorded or uploaded) is ready to review, play, and download. Follow each message’s instructions when setting it up.' .
         '</td></tr>' .
         '<tr><td style="padding:0 24px 20px 24px;">' .
-        '<div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:#8A93A3;margin-bottom:6px;">Messages &amp; Date/Time Windows</div>' .
+        '<div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:#8A93A3;margin-bottom:6px;">Messages, Extensions &amp; Instructions</div>' .
         '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:12.5px;color:#33394A;">' .
         implode('', array_map(static function (array $t) use ($e) {
             $fileLabel = $t['has_file'] ? ($t['source'] === 'recorded' ? 'Recorded' : 'Uploaded') : 'Not recorded yet';
             $window = call_experience_format_track_window($t['date_start'], $t['time_start'], $t['date_stop'], $t['time_stop']);
-            return '<tr><td style="padding:6px 0;border-top:1px solid #EEF0F3;">' .
-                '<strong>' . $e($t['label']) . '</strong> — ' . $e($fileLabel) . '<br>' .
-                '<span style="color:#5A6472;">' . $e($window) . '</span>' .
+            $kind = $t['kind'] === 'department' ? '<span style="color:#8A93A3;font-weight:700;">Department · </span>' : '';
+            $fileName = $t['has_file'] ? '<br><span style="color:#5A6472;">File: ' . $e(call_experience_track_download_name($t)) . '</span>' : '';
+            $ext = trim((string) ($t['extension'] ?? '')) !== '' ? '<br><strong>Extension:</strong> ' . $e((string) $t['extension']) : '';
+            $notes = trim((string) ($t['notes'] ?? '')) !== ''
+                ? '<div style="margin-top:4px;padding:8px 10px;background:#F4F5F7;border-radius:6px;"><strong>Instructions:</strong><br>' . nl2br($e((string) $t['notes'])) . '</div>'
+                : '';
+            return '<tr><td style="padding:8px 0;border-top:1px solid #EEF0F3;">' .
+                $kind . '<strong>' . $e($t['label']) . '</strong> — ' . $e($fileLabel) . $fileName . $ext . '<br>' .
+                '<span style="color:#5A6472;">' . $e($window) . '</span>' . $notes .
                 '</td></tr>';
         }, $tracks)) .
         '</table>' .

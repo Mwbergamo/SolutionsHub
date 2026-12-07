@@ -119,7 +119,7 @@ function call_experience_migrate(PDO $pdo): void
         CREATE TABLE IF NOT EXISTS call_experience_tracks (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             request_id INTEGER NOT NULL REFERENCES call_experience_requests(id) ON DELETE CASCADE,
-            track_key TEXT NOT NULL,   -- 'main_greeting' | 'phone_tree' | 'general_holiday' | 'emergency'
+            track_key TEXT NOT NULL,   -- 'main_greeting' | 'phone_tree' | 'general_holiday' | 'emergency' | 'dept_<hex>' (department message, 2026-12-07)
 
             date_start TEXT,          -- 'YYYY-MM-DD' or NULL
             time_start TEXT,          -- 'HH:MM' (24-hour, from <input type="time">) or NULL -- added 2026-10-27 per Michael: the start/stop window needs an hour/minute (AM/PM-displayed) component, not just a date
@@ -145,6 +145,93 @@ function call_experience_migrate(PDO $pdo): void
     // database, so an already-deployed one needs these added here.
     call_experience_add_column_if_missing($pdo, 'call_experience_tracks', 'time_start', 'TEXT');
     call_experience_add_column_if_missing($pdo, 'call_experience_tracks', 'time_stop', 'TEXT');
+
+    // Added 2026-12-07 per Michael:
+    //   - Department messages: under the Main System Greeting the customer can add any number of
+    //     extra audio files, one per department, each with a title they type ("Sales", "Billing").
+    //     These are rows with track_key 'dept_<hex>' (see call_experience_is_department_key()),
+    //     title set, and sort_order giving their order. The title is also the downloaded file name.
+    //   - Every track (the 4 fixed ones and departments) can carry an optional extension and free-text
+    //     notes ("instructions for the tech"), which go into the email to service@.
+    call_experience_add_column_if_missing($pdo, 'call_experience_tracks', 'title', 'TEXT');
+    call_experience_add_column_if_missing($pdo, 'call_experience_tracks', 'extension', 'TEXT');
+    call_experience_add_column_if_missing($pdo, 'call_experience_tracks', 'notes', 'TEXT');
+    call_experience_add_column_if_missing($pdo, 'call_experience_tracks', 'sort_order', 'INTEGER NOT NULL DEFAULT 0');
+}
+
+/** True for a customer-added department message key ('dept_' + 8-16 hex chars). */
+function call_experience_is_department_key(string $key): bool
+{
+    return preg_match('/^dept_[a-f0-9]{8,16}$/', $key) === 1;
+}
+
+/** At most this many department messages per request -- a sanity cap, not a business rule. */
+const CALL_EXPERIENCE_MAX_DEPARTMENTS = 40;
+
+/**
+ * Every track for one request, in display order: Main System Greeting, then the department
+ * messages (sort_order), then the other 3 fixed tracks. Fixed tracks with no row yet come back
+ * empty. Shared by public.php (customer page) and requests.php (rep review page) so both always
+ * agree. 'kind' is 'fixed' | 'department'; 'label' is the fixed label or the department's title.
+ */
+function call_experience_all_tracks(PDO $pdo, int $requestId): array
+{
+    $stmt = $pdo->prepare('SELECT * FROM call_experience_tracks WHERE request_id = :rid ORDER BY sort_order, id');
+    $stmt->execute([':rid' => $requestId]);
+    $byKey = [];
+    $departments = [];
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        if (call_experience_is_department_key((string) $row['track_key'])) {
+            $departments[] = $row;
+        } else {
+            $byKey[$row['track_key']] = $row;
+        }
+    }
+    $shape = static function (string $key, string $kind, string $label, ?array $row): array {
+        return [
+            'track_key' => $key,
+            'kind' => $kind,
+            'label' => $label,
+            'title' => $row['title'] ?? null,
+            'extension' => $row['extension'] ?? null,
+            'notes' => $row['notes'] ?? null,
+            'date_start' => $row['date_start'] ?? null,
+            'time_start' => $row['time_start'] ?? null,
+            'date_stop' => $row['date_stop'] ?? null,
+            'time_stop' => $row['time_stop'] ?? null,
+            'has_file' => $row !== null && $row['stored_filename'] !== null,
+            'source' => $row['source'] ?? null,
+            'original_filename' => $row['original_filename'] ?? null,
+            'size_bytes' => ($row !== null && $row['size_bytes'] !== null) ? (int) $row['size_bytes'] : null,
+            'uploaded_at' => $row['uploaded_at'] ?? null,
+        ];
+    };
+    $out = [];
+    foreach (call_experience_track_defs() as $key => $label) {
+        $out[] = $shape($key, 'fixed', $label, $byKey[$key] ?? null);
+        if ($key === 'main_greeting') {
+            foreach ($departments as $d) {
+                $title = trim((string) ($d['title'] ?? ''));
+                $out[] = $shape((string) $d['track_key'], 'department', $title !== '' ? $title : 'Untitled department', $d);
+            }
+        }
+    }
+    return $out;
+}
+
+/**
+ * The download file name for a track: the department's title (what the customer typed) or the fixed
+ * track's label, made safe for a Content-Disposition header and a Windows file name, plus '.wav'.
+ */
+function call_experience_track_download_name(array $track): string
+{
+    $base = $track['kind'] === 'department' ? trim((string) ($track['title'] ?? '')) : (string) $track['label'];
+    if ($base === '') {
+        $base = 'Department message';
+    }
+    $base = preg_replace('#[\\\\/:*?"<>|\r\n\t]+#', ' ', $base) ?? $base;
+    $base = trim(preg_replace('/\s+/', ' ', $base) ?? $base, " .");
+    return mb_substr($base !== '' ? $base : 'Department message', 0, 100) . '.wav';
 }
 
 /** Same ALTER-TABLE-if-needed helper as register/relationships/ratesheet use for live schema changes. */

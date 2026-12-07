@@ -31,6 +31,16 @@
  * sanity limit Michael didn't specify but which keeps an accidentally
  * unstopped recording from growing into an enormous upload.
  *
+ * DEPARTMENT MESSAGES (added 2026-12-07 per Michael): under the Main System
+ * Greeting, "+ Add a department message" adds a card the customer titles
+ * themselves ("Sales", "Billing") and records/uploads/plays/clears exactly
+ * like the fixed tracks, or deletes outright. The title becomes the file's
+ * name for the tech. Every card -- fixed or department -- also has an
+ * optional Extension box and a Notes box ("instructions for the tech"),
+ * both carried into the email to service@. Text boxes save as the customer
+ * types (debounced) and when they leave the box; render() keeps focus and
+ * the caret in whatever box was being typed in, since it rebuilds the page.
+ *
  * PLAYBACK: one persistent <audio id="global-player"> lives in
  * record.html OUTSIDE #app-root specifically so a render() -- which
  * rebuilds #app-root's innerHTML from scratch -- never yanks the audio
@@ -48,7 +58,8 @@
 
   var RECORD_MAX_MS = 5 * 60 * 1000;
 
-  // Keep in sync with api/db.php's call_experience_track_defs().
+  // Keep in sync with api/db.php's call_experience_track_defs(). (Display order and department
+  // messages come from the server since 2026-12-07 -- see state.order; this list is reference only.)
   var TRACKS = [
     { key: 'main_greeting', label: 'Main System Greeting' },
     { key: 'phone_tree', label: 'Phone Tree Menu' },
@@ -56,7 +67,12 @@
     { key: 'emergency', label: 'Emergency Message' }
   ];
 
+  var TEXT_SAVE_DELAY_MS = 700;
+  var TEXT_LIMITS = { title: 80, extension: 20, notes: 2000 };
+
   var state = {
+    order: [], // track keys in display order, from the server (fixed + department)
+    addingDepartment: false,
     loading: true,
     loadError: null,
     status: 'pending',
@@ -70,6 +86,8 @@
     submitted: false
   };
 
+  var pendingText = {}; // track_key -> { field: value } typed but not yet saved
+  var textTimers = {};  // track_key + ':' + field -> timeout id
   var recordingSessions = {}; // track_key -> { stream, audioCtx, source, processor, silentGain, buffers, sampleRate, stopTimer }
 
   function e(s) {
@@ -107,14 +125,26 @@
   }
 
   function applyTracksFromServer(tracks) {
+    var prev = state.tracks;
+    state.tracks = {};
+    state.order = [];
     tracks.forEach(function (t) {
-      state.tracks[t.track_key] = {
+      var old = prev[t.track_key] || {};
+      var row = {
+        kind: t.kind || 'fixed', label: t.label,
+        title: t.title || '', extension: t.extension || '', notes: t.notes || '',
         date_start: t.date_start, time_start: t.time_start,
         date_stop: t.date_stop, time_stop: t.time_stop,
         has_file: t.has_file,
         source: t.source, original_filename: t.original_filename, size_bytes: t.size_bytes,
-        version: Date.now()
+        // keep the cache-busting version unless the file itself changed
+        version: (old.has_file === t.has_file && old.size_bytes === t.size_bytes && old.original_filename === t.original_filename && old.version) ? old.version : Date.now()
       };
+      // Anything typed but not saved yet wins over the server's (older) copy.
+      var p = pendingText[t.track_key];
+      if (p) Object.keys(p).forEach(function (f) { row[f] = p[f]; });
+      state.tracks[t.track_key] = row;
+      state.order.push(t.track_key);
     });
   }
 
@@ -356,6 +386,115 @@
     });
   }
 
+  // ---- Title / extension / notes (2026-12-07) ----------------------------
+
+  function queueTextSave(trackKey, field, value, immediately) {
+    if (!state.tracks[trackKey]) return;
+    value = String(value || '').slice(0, TEXT_LIMITS[field] || 2000);
+    state.tracks[trackKey][field] = value;
+    pendingText[trackKey] = pendingText[trackKey] || {};
+    pendingText[trackKey][field] = value;
+    var timerKey = trackKey + ':' + field;
+    window.clearTimeout(textTimers[timerKey]);
+    if (immediately) {
+      saveText(trackKey, field);
+    } else {
+      textTimers[timerKey] = window.setTimeout(function () { saveText(trackKey, field); }, TEXT_SAVE_DELAY_MS);
+    }
+  }
+
+  function saveText(trackKey, field) {
+    var p = pendingText[trackKey];
+    if (!p || !(field in p)) return;
+    var value = p[field];
+    var fields = { t: token, track: trackKey };
+    fields[field] = value;
+    apiPostUrlEncoded('api/public.php?action=save_details', fields).then(function (r) {
+      if (pendingText[trackKey] && pendingText[trackKey][field] === value) {
+        delete pendingText[trackKey][field];
+      }
+      if (!r.data || !r.data.ok) {
+        setTrackError(trackKey, (r.data && r.data.error) || 'Could not save that.');
+        render();
+      } else if (state.trackError[trackKey] && field === 'title') {
+        setTrackError(trackKey, null);
+        render();
+      }
+    }).catch(function () {
+      setTrackError(trackKey, 'Could not reach the server — your last change may not have been saved.');
+      render();
+    });
+  }
+
+  /** Saves every box still waiting on its timer (before submitting). */
+  function flushTextSaves() {
+    var jobs = [];
+    Object.keys(pendingText).forEach(function (trackKey) {
+      Object.keys(pendingText[trackKey]).forEach(function (field) {
+        window.clearTimeout(textTimers[trackKey + ':' + field]);
+        var fields = { t: token, track: trackKey };
+        fields[field] = pendingText[trackKey][field];
+        jobs.push(apiPostUrlEncoded('api/public.php?action=save_details', fields));
+      });
+    });
+    pendingText = {};
+    return Promise.all(jobs);
+  }
+
+  function addDepartment() {
+    if (state.addingDepartment) return;
+    state.addingDepartment = true;
+    state.submitError = null;
+    render();
+    apiPostUrlEncoded('api/public.php?action=add_department', { t: token }).then(function (r) {
+      state.addingDepartment = false;
+      if (r.data && r.data.ok) {
+        applyTracksFromServer(r.data.tracks);
+        render();
+        var input = root.querySelector('[data-action="title"][data-track="' + r.data.track_key + '"]');
+        if (input) { input.focus(); input.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+      } else {
+        state.submitError = (r.data && r.data.error) || 'Could not add a department message.';
+        render();
+      }
+    }).catch(function () {
+      state.addingDepartment = false;
+      state.submitError = 'Could not reach the server — check your connection and try again.';
+      render();
+    });
+  }
+
+  function deleteDepartment(trackKey) {
+    var t = state.tracks[trackKey];
+    if (!t) return;
+    var name = (t.title || '').trim() || 'this department message';
+    if (!window.confirm('Delete ' + name + (t.has_file ? ' and its recording' : '') + '? This can’t be undone.')) return;
+    if (state.playingTrack === trackKey) stopPlayback();
+    if (recordingSessions[trackKey]) {
+      var sess = recordingSessions[trackKey];
+      window.clearTimeout(sess.stopTimer);
+      sess.stream.getTracks().forEach(function (x) { x.stop(); });
+      sess.audioCtx.close();
+      delete recordingSessions[trackKey];
+    }
+    delete pendingText[trackKey];
+    state.busy[trackKey] = 'clearing';
+    render();
+    apiPostUrlEncoded('api/public.php?action=delete_department', { t: token, track: trackKey }).then(function (r) {
+      delete state.busy[trackKey];
+      if (r.data && r.data.ok) {
+        applyTracksFromServer(r.data.tracks);
+      } else {
+        setTrackError(trackKey, (r.data && r.data.error) || 'Could not delete that message.');
+      }
+      render();
+    }).catch(function () {
+      delete state.busy[trackKey];
+      setTrackError(trackKey, 'Could not reach the server — check your connection and try again.');
+      render();
+    });
+  }
+
   // ---- Submit -------------------------------------------------------------
 
   function submitForm() {
@@ -367,7 +506,9 @@
     state.submitting = true;
     state.submitError = null;
     render();
-    apiPostUrlEncoded('api/public.php?action=submit', { t: token, company_name: state.companyName }).then(function (r) {
+    flushTextSaves().catch(function () { /* the submit below reports anything that matters */ }).then(function () {
+      return apiPostUrlEncoded('api/public.php?action=submit', { t: token, company_name: state.companyName });
+    }).then(function (r) {
       state.submitting = false;
       if (r.data && r.data.ok) {
         state.submitted = true;
@@ -375,7 +516,14 @@
         render();
       } else {
         state.submitError = (r.data && r.data.error) || 'Something went wrong submitting your recordings. Please try again.';
+        if (r.data && r.data.track_key && state.tracks[r.data.track_key]) {
+          setTrackError(r.data.track_key, 'Please give this department message a title.');
+        }
         render();
+        if (r.data && r.data.track_key) {
+          var input = root.querySelector('[data-action="title"][data-track="' + r.data.track_key + '"]');
+          if (input) { input.focus(); input.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+        }
       }
     }).catch(function () {
       state.submitting = false;
@@ -402,6 +550,7 @@
 
   function trackRowHtml(track) {
     var t = state.tracks[track.key] || {};
+    var isDept = t.kind === 'department';
     var busy = state.busy[track.key];
     var isRecording = busy === 'recording';
     var isPlaying = state.playingTrack === track.key;
@@ -414,8 +563,14 @@
     var err = state.trackError[track.key];
 
     return '' +
-      '<div class="card">' +
-      '  <div class="track-title">' + e(track.label) + '</div>' +
+      '<div class="card' + (isDept ? ' dept-card' : '') + '">' +
+      (isDept
+        ? '  <div class="dept-head">' +
+          '    <div class="dept-title-field"><label class="field-label">Department / file name</label>' +
+          '      <input class="text-input" type="text" maxlength="80" placeholder="e.g. Sales, Billing, Support" value="' + e(t.title || '') + '" ' + (locked ? 'disabled' : '') + ' data-action="title" data-track="' + track.key + '" /></div>' +
+          (locked ? '' : '    <button type="button" class="dept-delete" data-action="delete-department" data-track="' + track.key + '" ' + (busy ? 'disabled' : '') + ' title="Delete this department message">Delete</button>') +
+          '  </div>'
+        : '  <div class="track-title">' + e(track.label) + '</div>') +
       '  <div class="window-row">' +
       '    <div class="window-field"><label class="field-label">Starts</label>' +
       '      <div class="window-inputs">' +
@@ -448,14 +603,48 @@
       '      <input type="file" accept=".wav,audio/wav" data-action="upload-file" data-track="' + track.key + '" ' + (disableUpload ? 'disabled' : '') + ' />' +
       '    </label>' +
       '  </div>' +
+      '  <div class="details-row">' +
+      '    <div class="ext-field"><label class="field-label">Extension <span class="opt">(optional)</span></label>' +
+      '      <input class="text-input" type="text" maxlength="20" inputmode="numeric" placeholder="e.g. 201" value="' + e(t.extension || '') + '" ' + (locked ? 'disabled' : '') + ' data-action="extension" data-track="' + track.key + '" /></div>' +
+      '    <div class="notes-field"><label class="field-label">Notes / instructions <span class="opt">(optional)</span></label>' +
+      '      <textarea class="text-input notes-input" rows="2" maxlength="2000" placeholder="What should we do with this message? e.g. plays when callers press 2, rings the sales group" ' + (locked ? 'disabled' : '') + ' data-action="notes" data-track="' + track.key + '">' + e(t.notes || '') + '</textarea></div>' +
+      '  </div>' +
       (err ? '<div class="track-error">' + e(err) + '</div>' : '') +
       '</div>';
   }
 
+  /** All cards in order, with the Department messages block (and its + button) right after the Main System Greeting. */
+  function tracksHtml() {
+    var locked = state.status === 'submitted';
+    var html = '';
+    var deptKeys = state.order.filter(function (k) { return state.tracks[k] && state.tracks[k].kind === 'department'; });
+    state.order.forEach(function (key) {
+      var t = state.tracks[key];
+      if (!t || t.kind === 'department') return;
+      html += trackRowHtml({ key: key, label: t.label });
+      if (key === 'main_greeting') {
+        if (!locked || deptKeys.length) {
+          html += '<div class="dept-section">' +
+            '<div class="dept-section-title">Department messages</div>' +
+            '<div class="dept-section-sub">' + (locked
+              ? 'Messages recorded for individual departments.'
+              : 'Need a separate message for a department (Sales, Billing, Support…)? Add one for each. The name you give it is the file name we’ll use.') + '</div>' +
+            '</div>';
+        }
+        deptKeys.forEach(function (dk) { html += trackRowHtml({ key: dk, label: state.tracks[dk].label }); });
+        if (!locked) {
+          html += '<button type="button" class="add-dept-btn" data-action="add-department" ' + (state.addingDepartment ? 'disabled' : '') + '>' +
+            '<span class="plus">+</span> ' + (state.addingDepartment ? 'Adding…' : 'Add a department message') + '</button>';
+        }
+      }
+    });
+    return html;
+  }
+
   function renderForm() {
     var html = '<div class="wrap">' + letterheadHtml();
-    html += '<div class="card"><p class="intro-text">To finish setting up your phone system, please record or upload each message below. For any message, you can also set an optional start and stop date and time for when it should be in use — all of these are optional.</p></div>';
-    html += TRACKS.map(trackRowHtml).join('');
+    html += '<div class="card"><p class="intro-text">To finish setting up your phone system, please record or upload each message below. You can add a message for each department under the Main System Greeting. For any message you can also set a start and stop date and time, the extension it belongs to, and notes telling our team what to do with it. These are all optional.</p></div>';
+    html += tracksHtml();
     html += '' +
       '<div class="card">' +
       '  <label class="field-label">Company Name</label>' +
@@ -468,7 +657,28 @@
     root.innerHTML = html;
   }
 
+  // render() rebuilds #app-root from scratch; put focus (and the caret) back in whatever text box
+  // the customer was typing in, so a background update (an upload finishing, a save failing)
+  // never yanks them out of the box mid-word.
   function render() {
+    var active = document.activeElement;
+    var keep = null;
+    if (active && root.contains(active) && active.getAttribute('data-action') && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA') && active.type !== 'file') {
+      keep = { action: active.getAttribute('data-action'), track: active.getAttribute('data-track') };
+      try { keep.start = active.selectionStart; keep.end = active.selectionEnd; } catch (err) { /* date/time inputs have no selection */ }
+    }
+    renderInner();
+    if (keep) {
+      var sel = '[data-action="' + keep.action + '"]' + (keep.track ? '[data-track="' + keep.track + '"]' : '');
+      var again = root.querySelector(sel);
+      if (again && !again.disabled) {
+        again.focus();
+        try { if (keep.start != null) again.setSelectionRange(keep.start, keep.end); } catch (err) { /* ignore */ }
+      }
+    }
+  }
+
+  function renderInner() {
     if (state.loading) {
       root.innerHTML = '<div class="wrap"><div class="card" style="text-align:center;color:#5A6472;">Loading…</div></div>';
       return;
@@ -490,7 +700,7 @@
       // change anything.
       root.innerHTML = '<div class="wrap">' + letterheadHtml() +
         '<div class="card"><p class="intro-text">This request has already been submitted. You can still play back what was recorded, but changes are no longer possible — please contact CodeBlue Technology if something needs to change.</p></div>' +
-        TRACKS.map(trackRowHtml).join('') +
+        tracksHtml() +
         '<div class="footer-contact">CodeBlue Technology &nbsp;|&nbsp; (804) 521-7660 &nbsp;|&nbsp; Service@codebluetechnology.com</div></div>';
       return;
     }
@@ -512,6 +722,10 @@
       clearTrack(track);
     } else if (action === 'submit-form') {
       submitForm();
+    } else if (action === 'add-department') {
+      addDepartment();
+    } else if (action === 'delete-department') {
+      deleteDepartment(track);
     }
   });
 
@@ -527,6 +741,8 @@
       saveWindowField(el.getAttribute('data-track'), 'date_stop', el.value);
     } else if (el.getAttribute('data-action') === 'time-stop') {
       saveWindowField(el.getAttribute('data-track'), 'time_stop', el.value);
+    } else if (['title', 'extension', 'notes'].indexOf(el.getAttribute('data-action')) !== -1) {
+      queueTextSave(el.getAttribute('data-track'), el.getAttribute('data-action'), el.value, true); // left the box: save now
     }
   });
 
@@ -534,6 +750,8 @@
     var el = ev.target;
     if (el.getAttribute('data-action') === 'company-name') {
       state.companyName = el.value;
+    } else if (['title', 'extension', 'notes'].indexOf(el.getAttribute('data-action')) !== -1) {
+      queueTextSave(el.getAttribute('data-track'), el.getAttribute('data-action'), el.value, false);
     }
   });
 
