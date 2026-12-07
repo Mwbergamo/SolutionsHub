@@ -250,6 +250,18 @@ try {
     fwrite(STDERR, "Dollars Billed YTD sync failed: {$ytdBillingError}\n");
 }
 
+// To-do assignees (added 2026-12-07): every active CodeBlue ConnectWise member, for the Outlook
+// add-in's "Assigned to" list (cw-members-core.php). A failure keeps yesterday's list.
+echo "\n[" . date('c') . "] Refreshing ConnectWise members (to-do assignees)...\n";
+$membersError = null;
+try {
+    require_once __DIR__ . '/cw-members-core.php';
+    echo 'Done. ' . relationships_cw_members_sync($pdo) . " active CodeBlue member(s).\n";
+} catch (Throwable $e) {
+    $membersError = $e->getMessage();
+    fwrite(STDERR, "ConnectWise members refresh failed: {$membersError}\n");
+}
+
 exit((
     $agreementSyncErrorCount > 0
     || $billingResult['totals']['error'] > 0
@@ -258,4 +270,5 @@ exit((
     || $contactsResult['totals']['error'] > 0
     || $opportunityResult['totals']['error'] > 0
     || $ytdBillingError !== null
+    || $membersError !== null
 ) ? 1 : 0);

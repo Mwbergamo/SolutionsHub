@@ -1606,6 +1606,19 @@ function relationships_migrate(PDO $pdo): void
     // segment (added 2026-12-07 after the first live sync): Commercial | Non-profit | Education | Government,
     // read from the product name -- Microsoft prices the same product per segment.
     relationships_add_column_if_missing($pdo, 'sherweb_catalog_items', 'segment', "TEXT NOT NULL DEFAULT ''");
+    // Every active CodeBlue ConnectWise member (cw-members-core.php) -- added 2026-12-07 so the Outlook
+    // add-in's To-Do "Assigned to" list offers every employee with a ConnectWise login, not just the
+    // fixed 7-name roster. A cache of /system/members, replaced on each refresh.
+    $pdo->exec(<<<'SQL'
+        CREATE TABLE IF NOT EXISTS cw_members (
+            cw_member_id INTEGER PRIMARY KEY,
+            identifier TEXT NOT NULL DEFAULT '',
+            name TEXT NOT NULL,
+            email TEXT NOT NULL DEFAULT '',
+            synced_at TEXT
+        )
+    SQL);
+    $pdo->exec('CREATE INDEX IF NOT EXISTS idx_cw_members_name ON cw_members(name)');
     // Each rep's starred Provided Licenses (sherweb-catalog.php?action=favorite), pinned to the top of
     // their list -- added 2026-12-07. Keyed by SKU, not a foreign key: a starred SKU Sherweb drops just
     // stops showing, and comes back if Sherweb lists it again.

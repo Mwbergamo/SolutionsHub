@@ -156,7 +156,17 @@ function relationships_todo_roster_cw_email(string $name): ?string
         'Moe Okeilli' => 'Mokeilli@codebluetechnology.com',
         'Walter Drew' => 'Wdrew@codebluetechnology.com',
     ];
-    return $map[$name] ?? null;
+    if (isset($map[$name])) {
+        return $map[$name];
+    }
+    // Anyone else is a ConnectWise member picked from the full assignee list (added 2026-12-07,
+    // cw-members-core.php): their ConnectWise office email, from the cached member list.
+    try {
+        require_once __DIR__ . '/cw-members-core.php';
+        return relationships_cw_member_email_by_name(relationships_db(), $name);
+    } catch (Throwable $e) {
+        return null;
+    }
 }
 
 function relationships_is_cross_sell_eligible(string $pillarId, string $serviceId): bool

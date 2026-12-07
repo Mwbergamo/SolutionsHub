@@ -41,6 +41,7 @@ require_once __DIR__ . '/territory-access.php';
 require_once __DIR__ . '/connectwise-meeting-activity.php';
 require_once __DIR__ . '/task-email.php';
 require_once __DIR__ . '/meeting-invites.php';
+require_once __DIR__ . '/cw-members-core.php';
 
 /**
  * The customer_meetings columns relationships_meeting_row() reads -- ONE
@@ -391,9 +392,9 @@ function relationships_meetings_add_task(PDO $pdo, array $user, ?array $allowedT
         $dueDate = $dueDateRaw;
     }
 
-    $roster = relationships_todo_roster();
-    if ($meetingId <= 0 || $description === '' || !in_array($assignedToName, $roster, true)) {
-        relationships_respond(400, ['ok' => false, 'error' => 'Missing/invalid meeting_id, description, or assigned_to_name (must be one of the roster names).']);
+    // Assignee: the fixed roster or any active CodeBlue ConnectWise member (2026-12-07, cw-members-core.php).
+    if ($meetingId <= 0 || $description === '' || !relationships_todo_is_assignable($pdo, $assignedToName)) {
+        relationships_respond(400, ['ok' => false, 'error' => 'Missing/invalid meeting_id, description, or assigned_to_name (must be one of the roster names or a ConnectWise member).']);
     }
     if (mb_strlen($description) > 500) {
         relationships_respond(400, ['ok' => false, 'error' => 'Task description is too long (500 characters max).']);

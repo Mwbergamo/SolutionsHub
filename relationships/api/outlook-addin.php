@@ -32,9 +32,11 @@ declare(strict_types=1);
  *   -> { ok: true, user: { id, name, email } }
  *
  * GET  ?action=roster
- *   -> { ok: true, roster: [...7 fixed assignee names...] } -- same list
- *      as relationships_todo_roster() (catalog.php), for the "Assigned
- *      to" dropdown on Create a To-Do.
+ *   -> { ok: true, roster: [...names, A to Z...] } -- the fixed roster
+ *      (relationships_todo_roster(), catalog.php) plus every active
+ *      CodeBlue ConnectWise member (relationships_todo_assignees(),
+ *      cw-members-core.php, 2026-12-07), for the "Assigned to" dropdown
+ *      on Create a To-Do.
  *
  * GET  ?action=match&email=someone@customer.com
  *   Exact (case-insensitive) match against contacts.email, territory-
@@ -133,6 +135,7 @@ require_once __DIR__ . '/territory-access.php';
 require_once __DIR__ . '/documents-core.php';
 require_once __DIR__ . '/meetings-core.php';
 require_once __DIR__ . '/catalog.php';
+require_once __DIR__ . '/cw-members-core.php';
 require_once __DIR__ . '/connectwise-outgrow.php';
 require_once __DIR__ . '/outgrow-ticket-parse.php';
 require_once __DIR__ . '/outgrow-ticket-touch.php';
@@ -406,7 +409,13 @@ if ($action === 'roster') {
     // task pane's "Assigned to" dropdown on Create a To-Do was calling
     // this action already, but it was never implemented here, so the
     // dropdown always came back empty and a to-do could never be saved.
-    relationships_respond(200, ['ok' => true, 'roster' => relationships_todo_roster()]);
+    //
+    // 2026-12-07 (Michael): "Every connectwise user should be listed when creating To-Do's ... every
+    // CodeBlue employee with a ConnectWise account." Now the fixed roster PLUS every active CodeBlue
+    // ConnectWise member (cw-members-core.php), A to Z. The member list is cached and refreshed here
+    // when it's more than 12 hours old (and nightly by connectwise-cron.php).
+    relationships_cw_members_refresh_if_stale($pdo);
+    relationships_respond(200, ['ok' => true, 'roster' => relationships_todo_assignees($pdo)]);
 }
 
 if ($action === 'match') {
