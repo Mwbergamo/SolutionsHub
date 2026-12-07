@@ -1040,6 +1040,35 @@ function relationships_migrate(PDO $pdo): void
     SQL);
     $pdo->exec('CREATE INDEX IF NOT EXISTS idx_solution_sell_links_solution ON solution_sell_links(solution_id)');
 
+    // Zultys Call Experience Configurator, saved to a customer (call-experiences.php) -- added 2026-12-07
+    // per Michael. The questionnaire is split into Sales Questions and Service Questions: Sales starts it
+    // under a customer and saves, then hands it off; Service opens it, sees Sales' answers and finishes it.
+    //   status      'sales' (Sales still answering) | 'service' (handed off, Service answering) | 'complete'
+    //   state_json  every answer in the form, keyed by field name, plus the roster rows (call-experience.js)
+    //   version     bumped on every save; a save must send the version it opened, so Sales and Service
+    //               can't silently overwrite each other's answers
+    $pdo->exec(<<<'SQL'
+        CREATE TABLE IF NOT EXISTS call_experiences (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+            name TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'sales',
+            state_json TEXT NOT NULL DEFAULT '{}',
+            version INTEGER NOT NULL DEFAULT 1,
+            sales_completed_at TEXT,
+            sales_completed_by_name TEXT,
+            service_completed_at TEXT,
+            service_completed_by_name TEXT,
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            created_by_user_id INTEGER REFERENCES crc_users(id),
+            created_by_name TEXT NOT NULL,
+            updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+            updated_by_user_id INTEGER REFERENCES crc_users(id),
+            updated_by_name TEXT NOT NULL
+        )
+    SQL);
+    $pdo->exec('CREATE INDEX IF NOT EXISTS idx_call_experiences_customer ON call_experiences(customer_id, updated_at DESC)');
+
     // Per-rep customer-dashboard card layout (layout.php) -- 2026-10-07.
     $pdo->exec(<<<'SQL'
         CREATE TABLE IF NOT EXISTS user_dashboard_layouts (

@@ -18,6 +18,12 @@
  *    "is this field currently relevant" trivial to compute (`el.closest('[hidden]')`).
  *  - Sections lock top-to-bottom: a section unlocks only once every
  *    currently-visible required field in every prior section is answered.
+ *  - (2026-12-07) The sections are split into Sales Questions and Service
+ *    Questions (GROUPS below). Service Questions stay locked until Sales
+ *    saves the configuration under a customer and hands it off; saving and
+ *    reopening goes through relationships/api/call-experiences.php. Loading
+ *    a saved configuration is the one place JS writes into the text fields,
+ *    and it only happens when a configuration is opened, never while typing.
  */
 (function () {
   'use strict';
@@ -301,21 +307,60 @@
   ];
 
   // ---------------------------------------------------------------------
+  // Sales / Service split (added 2026-12-07 per Michael). Sales answers the
+  // Sales Questions, saves the configuration under a customer and hands it
+  // off; Service opens it, sees Sales' answers, and answers the Service
+  // Questions. `id` stays the original question number (it keys the DOM
+  // and the saved answers); the number shown is the position in this order.
+  // ---------------------------------------------------------------------
+  var GROUPS = [
+    { key: 'sales', title: 'Sales Questions', ids: [1, 2, 3, 4, 5, 12, 13, 14],
+      sub: 'Answered by Sales with the customer. Save as you go, then hand off to Service.' },
+    { key: 'service', title: 'Service Questions', ids: [6, 7, 8, 9, 10, 11, 15, 16, 17, 18],
+      sub: 'Answered by Service once Sales hands this off. Sales’ answers stay above for reference.' }
+  ];
+  var SECTION_BY_ID = {};
+  SECTIONS.forEach(function (s) { SECTION_BY_ID[s.id] = s; });
+  (function () {
+    var n = 0;
+    GROUPS.forEach(function (g) {
+      g.sections = g.ids.map(function (id) { var s = SECTION_BY_ID[id]; s.n = ++n; s.group = g.key; return s; });
+    });
+  })();
+
+  // ---------------------------------------------------------------------
   // Build the wizard DOM once
   // ---------------------------------------------------------------------
   var wizardForm = document.getElementById('wizard');
 
   function buildWizard() {
     var html = '';
-    SECTIONS.forEach(function (s) {
-      html += '<div class="qcard" id="qcard-' + s.id + '" data-section="' + s.id + '">' +
-        '<div class="qcard-head" data-toggle-collapse>' +
-          '<div class="qnum">' + s.id + '</div>' +
-          '<div class="qtitle">' + esc(s.title) + (s.sub ? '<small>' + esc(s.sub) + '</small>' : '') + '</div>' +
-          '<div class="qstatus"></div>' +
+    GROUPS.forEach(function (g) {
+      html += '<section class="cx-group" id="group-' + g.key + '" data-group="' + g.key + '">' +
+        '<div class="cx-group-head">' +
+          '<div><h2>' + esc(g.title) + '</h2><p>' + esc(g.sub) + '</p></div>' +
+          '<div class="cx-group-status" id="groupStatus-' + g.key + '"></div>' +
         '</div>' +
-        '<div class="qbody">' + s.body() + '</div>' +
-        '</div>';
+        (g.key === 'service' ? '<div class="cx-group-lock" id="serviceLock">🔒 Service Questions unlock once Sales saves and hands this off to Service.</div>' : '');
+      g.sections.forEach(function (s) {
+        html += '<div class="qcard" id="qcard-' + s.id + '" data-section="' + s.id + '">' +
+          '<div class="qcard-head" data-toggle-collapse>' +
+            '<div class="qnum">' + s.n + '</div>' +
+            '<div class="qtitle">' + esc(s.title) + (s.sub ? '<small>' + esc(s.sub) + '</small>' : '') + '</div>' +
+            '<div class="qstatus"></div>' +
+          '</div>' +
+          '<div class="qbody">' + s.body() + '</div>' +
+          '</div>';
+      });
+      html += '<div class="cx-group-foot" id="groupFoot-' + g.key + '">' +
+        (g.key === 'sales'
+          ? '<button type="button" class="btn btn-secondary" data-save="1">Save Sales answers</button>' +
+            '<button type="button" class="btn btn-primary" data-advance="service" id="advance-service">Save &amp; hand off to Service</button>'
+          : '<button type="button" class="btn btn-secondary" data-save="1">Save Service answers</button>' +
+            '<button type="button" class="btn btn-primary" data-advance="complete" id="advance-complete">Save &amp; mark complete</button>') +
+        '<div class="cx-foot-note" id="groupNote-' + g.key + '"></div>' +
+        '</div>' +
+        '</section>';
     });
     wizardForm.innerHTML = html;
   }
@@ -352,40 +397,87 @@
     return false;
   }
 
+  var STATUS_LABEL = { sales: 'With Sales', service: 'With Service', complete: 'Complete' };
+
+  function fmtWhen(s) {
+    if (!s) return '';
+    var d = new Date(String(s).replace(' ', 'T') + 'Z'); // server stores UTC
+    if (isNaN(d.getTime())) return s;
+    return d.toLocaleDateString() + ' ' + d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  }
+
   function updateLocksAndProgress() {
-    var totalReq = 0, totalDone = 0, prevComplete = true;
+    var totalReq = 0, totalDone = 0;
     var missing = [];
-    SECTIONS.forEach(function (s) {
-      var card = document.getElementById('qcard-' + s.id);
-      var reqEls = Array.prototype.slice.call(card.querySelectorAll('[data-req]')).filter(isVisible);
-      var doneEls = reqEls.filter(isAnswered);
-      totalReq += reqEls.length;
-      totalDone += doneEls.length;
-      var sectionComplete = reqEls.length === doneEls.length;
+    var groupComplete = {};
+    var status = cx ? cx.status : 'sales';
 
-      card.dataset.locked = prevComplete ? '0' : '1';
-      card.classList.toggle('unlocked', prevComplete);
-      card.classList.toggle('done', prevComplete && sectionComplete);
-      card.classList.toggle('current', prevComplete && !sectionComplete);
-      var statusEl = card.querySelector('.qstatus');
-      if (!prevComplete) { statusEl.textContent = 'Locked'; statusEl.className = 'qstatus'; }
-      else if (sectionComplete) { statusEl.textContent = '✓ Complete'; statusEl.className = 'qstatus done'; }
-      else { statusEl.textContent = (reqEls.length - doneEls.length) + ' left'; statusEl.className = 'qstatus'; }
+    GROUPS.forEach(function (g) {
+      var groupUnlocked = g.key === 'sales' || status !== 'sales';
+      var prevComplete = groupUnlocked;
+      var gReq = 0, gDone = 0;
 
-      if (prevComplete && !sectionComplete) {
-        missing.push(s.id + '. ' + s.title);
-      }
-      if (!prevComplete && !sectionComplete) {
-        // still locked, don't collapse-hide by lock flag change alone
-      }
-      prevComplete = prevComplete && sectionComplete;
+      g.sections.forEach(function (s) {
+        var card = document.getElementById('qcard-' + s.id);
+        var reqEls = Array.prototype.slice.call(card.querySelectorAll('[data-req]')).filter(isVisible);
+        var doneEls = reqEls.filter(isAnswered);
+        gReq += reqEls.length;
+        gDone += doneEls.length;
+        var sectionComplete = reqEls.length === doneEls.length;
+
+        card.dataset.locked = prevComplete ? '0' : '1';
+        card.classList.toggle('unlocked', prevComplete);
+        card.classList.toggle('done', prevComplete && sectionComplete);
+        card.classList.toggle('current', prevComplete && !sectionComplete);
+        var statusEl = card.querySelector('.qstatus');
+        if (!groupUnlocked) { statusEl.textContent = 'Waiting on Sales'; statusEl.className = 'qstatus'; }
+        else if (!prevComplete) { statusEl.textContent = 'Locked'; statusEl.className = 'qstatus'; }
+        else if (sectionComplete) { statusEl.textContent = '✓ Complete'; statusEl.className = 'qstatus done'; }
+        else { statusEl.textContent = (reqEls.length - doneEls.length) + ' left'; statusEl.className = 'qstatus'; }
+
+        if (prevComplete && !sectionComplete) missing.push(s.n + '. ' + s.title);
+        prevComplete = prevComplete && sectionComplete;
+      });
+
+      totalReq += gReq;
+      totalDone += gDone;
+      groupComplete[g.key] = groupUnlocked && prevComplete;
+      if (!groupUnlocked) missing.push(g.title + ' — waiting for Sales to hand off');
+
+      var gs = document.getElementById('groupStatus-' + g.key);
+      gs.textContent = !groupUnlocked ? 'Locked' : (groupComplete[g.key] ? '✓ All answered' : gDone + ' / ' + gReq + ' answered');
+      gs.className = 'cx-group-status' + (groupComplete[g.key] ? ' done' : '');
     });
+
+    // Group footers: save buttons, hand-off / complete buttons and who-did-what notes
+    var lock = document.getElementById('serviceLock');
+    if (lock) lock.hidden = status !== 'sales';
+    document.getElementById('groupFoot-service').hidden = status === 'sales';
+
+    var advS = document.getElementById('advance-service');
+    advS.hidden = status !== 'sales';
+    advS.disabled = saving || !groupComplete.sales;
+    advS.title = groupComplete.sales ? '' : 'Answer every Sales question first.';
+    var advC = document.getElementById('advance-complete');
+    advC.hidden = status !== 'service';
+    advC.disabled = saving || !groupComplete.service;
+    advC.title = groupComplete.service ? '' : 'Answer every Service question first.';
+    wizardForm.querySelectorAll('[data-save]').forEach(function (b) { b.disabled = saving; });
+
+    var noteS = document.getElementById('groupNote-sales');
+    noteS.textContent = (cx && cx.sales_completed_at)
+      ? 'Handed off to Service by ' + (cx.sales_completed_by_name || '—') + ' on ' + fmtWhen(cx.sales_completed_at) + '.'
+      : (groupComplete.sales ? 'All Sales questions answered — hand off to Service when ready.' : 'Answer every Sales question to hand this off to Service.');
+    var noteV = document.getElementById('groupNote-service');
+    noteV.textContent = (cx && cx.service_completed_at)
+      ? 'Completed by ' + (cx.service_completed_by_name || '—') + ' on ' + fmtWhen(cx.service_completed_at) + '.'
+      : (groupComplete.service ? 'All Service questions answered — mark it complete when ready.' : '');
 
     var pct = totalReq ? Math.round((totalDone / totalReq) * 100) : 0;
     document.getElementById('progressLabel').textContent = totalDone + ' / ' + totalReq + ' answered';
     document.getElementById('progressFill').style.width = pct + '%';
 
-    renderSummaryGate(prevComplete, missing);
+    renderSummaryGate(groupComplete.sales && groupComplete.service, missing);
   }
 
   function recompute() {
@@ -408,11 +500,12 @@
       '<input type="text" class="r2" placeholder="' + esc(c.dataset.ph2) + '">' +
       '<button type="button" class="roster-remove" aria-label="Remove">×</button>';
     c.appendChild(row);
+    return row;
   }
 
   document.addEventListener('click', function (e) {
     var addBtn = e.target.closest('[data-add-row]');
-    if (addBtn) { addRosterRow(addBtn.getAttribute('data-add-row')); return; }
+    if (addBtn) { addRosterRow(addBtn.getAttribute('data-add-row')); markDirty(); return; }
     var rmBtn = e.target.closest('.roster-remove');
     if (rmBtn) {
       var container = rmBtn.closest('.roster');
@@ -420,6 +513,7 @@
       if (container && !container.querySelector('.roster-row')) {
         container.innerHTML = '<div class="roster-empty">Nobody added yet.</div>';
       }
+      markDirty();
       return;
     }
     var head = e.target.closest('[data-toggle-collapse]');
@@ -431,8 +525,9 @@
     }
   });
 
-  wizardForm.addEventListener('change', recompute);
+  wizardForm.addEventListener('change', function () { markDirty(); recompute(); });
   wizardForm.addEventListener('input', function (e) {
+    markDirty();
     // Only numeric/select "required" fields affect gating live as you type;
     // text/textarea fields never do, so this stays cheap.
     if (e.target.matches('input[type=number][data-req], select[data-req]')) recompute();
@@ -493,6 +588,7 @@
 
   function renderSummaryGate(complete, missing) {
     allComplete = complete;
+    if (!cx) { summarySection.hidden = true; return; }
     if (complete) {
       if (!summarySection.dataset.built) buildSummaryShell();
       summarySection.hidden = false;
@@ -515,6 +611,9 @@
       '<div class="field"><label class="field-label">Prepared by (optional)</label>' + textInput('sumPreparedBy', 'Your name', 'sumPreparedBy') + '</div>' +
       '<button type="button" class="btn btn-primary" id="genBtn">Generate Call Experience Graphic</button>' +
       '<div id="genOutput"></div>';
+    // Prefilled once, when the summary first appears -- the rep can still edit them
+    if (cx && cx.customer_name) document.getElementById('sumCompany').value = cx.customer_name;
+    if (currentUserName) document.getElementById('sumPreparedBy').value = currentUserName;
     document.getElementById('genBtn').addEventListener('click', generateGraphic);
   }
 
@@ -759,6 +858,358 @@
   }
 
   // ---------------------------------------------------------------------
+  // Saving to a customer (added 2026-12-07 per Michael). Storage is
+  // relationships/api/call-experiences.php -- same sign-in and territory
+  // rules as Saved Solutions. A configuration is always started under a
+  // customer; Sales saves and hands it off, Service opens it from the same
+  // customer and finishes it.
+  //
+  // URL parameters:
+  //   ?experience=ID                         reopen that saved configuration
+  //   ?customer_id=ID&customer_name=NAME     open with that customer picked
+  // ---------------------------------------------------------------------
+  var API = 'relationships/api/call-experiences.php';
+  var CUSTOMERS_API = 'relationships/api/customers.php';
+  var panel = document.getElementById('cxPanel');
+  var progressPill = document.querySelector('.progress-pill');
+  var hdrSave = document.getElementById('hdrSave');
+
+  var cx = null;          // the open configuration ({ id: 0 } until first saved), null on the picker
+  var customer = null;    // { id, name } picked on the picker
+  var dirty = false;
+  var saving = false;
+  var currentUserName = '';
+  var searchSeq = 0;
+
+  function jsonFetch(url, opts) {
+    return fetch(url, Object.assign({ credentials: 'same-origin' }, opts || {})).then(function (r) {
+      return r.json().catch(function () { return { ok: false, error: 'Unexpected response (HTTP ' + r.status + ').' }; })
+        .then(function (data) { data._status = r.status; return data; });
+    }, function () { return { ok: false, _status: 0, error: 'Could not reach the server — check your connection and try again.' }; });
+  }
+  function postJson(url, body) {
+    return jsonFetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  }
+  function errorText(r, fallback) {
+    if (r._status === 401) return 'You are not signed in. <a href="/login.php?return_to=' + encodeURIComponent(location.pathname + location.search) + '">Sign in</a> and try again.';
+    return esc(r.error || fallback);
+  }
+
+  function markDirty() { if (cx) dirty = true; }
+  window.addEventListener('beforeunload', function (e) {
+    if (dirty) { e.preventDefault(); e.returnValue = ''; }
+  });
+  function okToLeave() {
+    return !dirty || window.confirm('You have unsaved answers. Leave without saving them?');
+  }
+
+  function setUrl(params) {
+    var q = Object.keys(params).filter(function (k) { return params[k] !== '' && params[k] != null; })
+      .map(function (k) { return k + '=' + encodeURIComponent(params[k]); }).join('&');
+    history.replaceState(null, '', location.pathname + (q ? '?' + q : ''));
+  }
+
+  function statusBadge(status) {
+    return '<span class="cx-badge cx-badge-' + esc(status) + '">' + esc(STATUS_LABEL[status] || status) + '</span>';
+  }
+
+  // ---- answers <-> saved state ------------------------------------------
+  function serializeState() {
+    var fields = {};
+    Array.prototype.forEach.call(wizardForm.elements, function (el) {
+      if (!el.name || el.tagName === 'BUTTON') return;
+      if (el.type === 'radio') { if (el.checked) fields[el.name] = el.value; return; }
+      if (el.type === 'checkbox') {
+        if (!fields[el.name]) fields[el.name] = [];
+        if (el.checked) fields[el.name].push(el.value);
+        return;
+      }
+      fields[el.name] = el.value;
+    });
+    var rosters = {};
+    wizardForm.querySelectorAll('.roster').forEach(function (c) {
+      rosters[c.id] = Array.prototype.map.call(c.querySelectorAll('.roster-row'), function (row) {
+        var i = row.querySelectorAll('input');
+        return [i[0] ? i[0].value : '', i[1] ? i[1].value : ''];
+      });
+    });
+    return { v: 1, fields: fields, rosters: rosters };
+  }
+
+  function applyState(st) {
+    wizardForm.reset();
+    wizardForm.querySelectorAll('.roster').forEach(function (c) {
+      c.innerHTML = '<div class="roster-empty">Nobody added yet.</div>';
+    });
+    wizardForm.querySelectorAll('.qcard').forEach(function (c) { c.dataset.collapsed = '0'; });
+    var fields = (st && st.fields) || {};
+    Object.keys(fields).forEach(function (name) {
+      var v = fields[name];
+      wizardForm.querySelectorAll('[name="' + name.replace(/"/g, '') + '"]').forEach(function (el) {
+        if (el.type === 'radio') el.checked = el.value === v;
+        else if (el.type === 'checkbox') el.checked = Array.isArray(v) && v.indexOf(el.value) !== -1;
+        else el.value = v == null ? '' : String(v);
+      });
+    });
+    var rosters = (st && st.rosters) || {};
+    Object.keys(rosters).forEach(function (id) {
+      var c = document.getElementById(id);
+      if (!c || !c.classList.contains('roster') || !Array.isArray(rosters[id])) return;
+      rosters[id].forEach(function (pair) {
+        var row = addRosterRow(id);
+        var i = row.querySelectorAll('input');
+        i[0].value = (pair && pair[0]) || '';
+        i[1].value = (pair && pair[1]) || '';
+      });
+    });
+    summarySection.dataset.built = '';
+    summarySection.innerHTML = '';
+  }
+
+  // ---- screens ----------------------------------------------------------
+  function showWizard(show) {
+    wizardForm.hidden = !show;
+    progressPill.hidden = !show;
+    hdrSave.hidden = !show;
+    if (!show) summarySection.hidden = true;
+  }
+
+  function renderPicker() {
+    cx = null;
+    customer = null;
+    dirty = false;
+    showWizard(false);
+    setUrl({});
+    panel.innerHTML =
+      '<div class="cx-card">' +
+        '<h3>Start under a customer</h3>' +
+        '<p>Every call experience is saved to a customer. Pick one to start a new configuration, or to continue one Sales or Service has already saved.</p>' +
+        '<input type="text" id="cxSearch" placeholder="Search customers by name…" autocomplete="off">' +
+        '<div id="cxResults" class="cx-results"></div>' +
+      '</div>';
+    var input = document.getElementById('cxSearch');
+    var timer = null;
+    input.addEventListener('input', function () {
+      clearTimeout(timer);
+      timer = setTimeout(function () { searchCustomers(input.value.trim()); }, 250);
+    });
+    input.focus();
+  }
+
+  function searchCustomers(q) {
+    var out = document.getElementById('cxResults');
+    if (!out) return;
+    if (q.length < 2) { out.innerHTML = ''; return; }
+    var seq = ++searchSeq;
+    out.innerHTML = '<div class="cx-empty">Searching…</div>';
+    jsonFetch(CUSTOMERS_API + '?action=list&q=' + encodeURIComponent(q)).then(function (r) {
+      if (seq !== searchSeq || !document.getElementById('cxResults')) return;
+      if (!r.ok) { out.innerHTML = '<div class="cx-error">' + errorText(r, 'Could not search customers.') + '</div>'; return; }
+      var list = r.customers || [];
+      out.innerHTML = list.length
+        ? list.slice(0, 30).map(function (c) {
+            return '<button type="button" class="cx-result" data-cx-pick="' + c.id + '" data-name="' + esc(c.name) + '">' + esc(c.name) +
+              (c.is_prospect_only ? ' <small>Prospect</small>' : '') + '</button>';
+          }).join('')
+        : '<div class="cx-empty">No customers match “' + esc(q) + '”.</div>';
+    });
+  }
+
+  function renderCustomer(c) {
+    cx = null;
+    customer = c;
+    dirty = false;
+    showWizard(false);
+    setUrl({ customer_id: c.id, customer_name: c.name });
+    panel.innerHTML =
+      '<div class="cx-card">' +
+        '<div class="cx-row"><div><div class="cx-label">Customer</div><div class="cx-cust">' + esc(c.name) + '</div></div>' +
+          '<button type="button" class="cx-link" data-cx="change">Change customer</button></div>' +
+        '<div class="cx-label" style="margin-top:18px;">Call experiences for this customer</div>' +
+        '<div id="cxList" class="cx-list"><div class="cx-empty">Loading…</div></div>' +
+        '<button type="button" class="btn btn-primary" data-cx="new" style="margin-top:14px;">Start a new call experience</button>' +
+      '</div>';
+    loadList();
+  }
+
+  function loadList() {
+    var out = document.getElementById('cxList');
+    jsonFetch(API + '?action=list&customer_id=' + encodeURIComponent(customer.id)).then(function (r) {
+      if (!document.getElementById('cxList')) return;
+      if (!r.ok) { out.innerHTML = '<div class="cx-error">' + errorText(r, 'Could not load call experiences.') + '</div>'; return; }
+      var list = r.experiences || [];
+      out.innerHTML = list.length
+        ? list.map(function (x) {
+            return '<div class="cx-item">' +
+              '<div class="cx-item-main"><b>' + esc(x.name) + '</b> ' + statusBadge(x.status) +
+                '<div class="cx-meta">Started by ' + esc(x.created_by_name) + ' · last saved ' + esc(fmtWhen(x.updated_at)) + ' by ' + esc(x.updated_by_name) + '</div></div>' +
+              '<div class="cx-item-actions">' +
+                '<button type="button" class="btn btn-secondary btn-sm" data-cx-open="' + x.id + '">' + (x.status === 'service' ? 'Open for Service' : 'Open') + '</button>' +
+                (x.can_delete ? '<button type="button" class="cx-link cx-danger" data-cx-delete="' + x.id + '" data-name="' + esc(x.name) + '">Delete</button>' : '') +
+              '</div></div>';
+          }).join('')
+        : '<div class="cx-empty">No call experiences saved for this customer yet.</div>';
+    });
+  }
+
+  function renderOpenBar() {
+    panel.innerHTML =
+      '<div class="cx-bar">' +
+        '<div class="cx-bar-main">' +
+          '<div class="cx-label">Customer</div>' +
+          '<div class="cx-cust">' + esc(cx.customer_name) + ' <span id="cxStatus"></span></div>' +
+          '<div class="cx-meta" id="cxMeta"></div>' +
+        '</div>' +
+        '<div class="cx-bar-name"><label class="cx-label" for="cxName">Name</label>' +
+          '<input type="text" id="cxName" placeholder="Zultys Call Experience"></div>' +
+        '<button type="button" class="cx-link" data-cx="back">← All call experiences for this customer</button>' +
+        '<div class="cx-save-msg" id="cxSaveMsg" role="status"></div>' +
+      '</div>';
+    var nameEl = document.getElementById('cxName');
+    nameEl.value = cx.name || '';
+    nameEl.addEventListener('input', function () { dirty = true; });
+    updateOpenBar();
+  }
+
+  function updateOpenBar() {
+    var st = document.getElementById('cxStatus');
+    if (!st) return;
+    st.innerHTML = statusBadge(cx.status);
+    document.getElementById('cxMeta').textContent = cx.id
+      ? 'Started by ' + cx.created_by_name + ' · last saved ' + fmtWhen(cx.updated_at) + ' by ' + cx.updated_by_name
+      : 'Not saved yet — save to keep it under this customer.';
+  }
+
+  function saveMsg(html, kind) {
+    var m = document.getElementById('cxSaveMsg');
+    if (!m) return;
+    m.innerHTML = html;
+    m.className = 'cx-save-msg' + (kind ? ' ' + kind : '');
+  }
+
+  function openExperience(x) {
+    cx = x;
+    customer = { id: x.customer_id, name: x.customer_name };
+    applyState(x.state || {});
+    dirty = false;
+    renderOpenBar();
+    showWizard(true);
+    if (x.id) setUrl({ experience: x.id });
+    recompute();
+    // Service lands on its own questions
+    if (x.status === 'service') {
+      var g = document.getElementById('group-service');
+      if (g) g.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else {
+      window.scrollTo(0, 0);
+    }
+  }
+
+  function startNew() {
+    openExperience({ id: 0, version: 0, customer_id: customer.id, customer_name: customer.name, name: '', status: 'sales', state: {} });
+  }
+
+  function loadExperience(id) {
+    panel.innerHTML = '<div class="cx-card"><div class="cx-empty">Opening…</div></div>';
+    jsonFetch(API + '?action=get&id=' + encodeURIComponent(id)).then(function (r) {
+      if (!r.ok) {
+        panel.innerHTML = '<div class="cx-card"><div class="cx-error">' + errorText(r, 'Could not open that call experience.') + '</div>' +
+          '<button type="button" class="cx-link" data-cx="change" style="margin-top:10px;">Pick a customer instead</button></div>';
+        return;
+      }
+      openExperience(r.experience);
+    });
+  }
+
+  function save(advance) {
+    if (!cx || saving) return;
+    saving = true;
+    recompute();
+    saveMsg('Saving…');
+    var nameEl = document.getElementById('cxName');
+    postJson(API + '?action=save', {
+      id: cx.id || 0,
+      customer_id: cx.customer_id,
+      name: nameEl ? nameEl.value.trim() : '',
+      version: cx.version,
+      advance: advance || '',
+      state: serializeState()
+    }).then(function (r) {
+      saving = false;
+      if (r.ok) {
+        var wasStatus = cx.status;
+        cx = r.experience;
+        currentUserName = cx.updated_by_name || currentUserName;
+        dirty = false;
+        setUrl({ experience: cx.id });
+        updateOpenBar();
+        recompute();
+        if (cx.status === 'service' && wasStatus === 'sales') {
+          saveMsg('✓ Saved and handed off to Service. Service can open it from this customer.', 'ok');
+          var g = document.getElementById('group-service');
+          if (g) g.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        } else if (cx.status === 'complete' && wasStatus !== 'complete') {
+          saveMsg('✓ Saved and marked complete.', 'ok');
+        } else {
+          saveMsg('✓ Saved ' + fmtWhen(cx.updated_at) + '.', 'ok');
+        }
+        return;
+      }
+      recompute();
+      if (r.conflict) {
+        saveMsg(esc(r.error) + ' <button type="button" class="cx-link" data-cx="reload">Reload</button>', 'err');
+      } else {
+        saveMsg(errorText(r, 'Could not save.'), 'err');
+      }
+    });
+  }
+
+  function deleteExperience(id, name) {
+    if (!window.confirm('Delete “' + name + '”? This cannot be undone.')) return;
+    postJson(API + '?action=delete', { id: id }).then(function (r) {
+      if (!r.ok) { window.alert(r._status === 401 ? 'You are not signed in.' : (r.error || 'Could not delete it.')); return; }
+      loadList();
+    });
+  }
+
+  panel.addEventListener('click', function (e) {
+    var pick = e.target.closest('[data-cx-pick]');
+    if (pick) { renderCustomer({ id: Number(pick.getAttribute('data-cx-pick')), name: pick.getAttribute('data-name') }); return; }
+    var open = e.target.closest('[data-cx-open]');
+    if (open) { loadExperience(open.getAttribute('data-cx-open')); return; }
+    var del = e.target.closest('[data-cx-delete]');
+    if (del) { deleteExperience(Number(del.getAttribute('data-cx-delete')), del.getAttribute('data-name')); return; }
+    var act = e.target.closest('[data-cx]');
+    if (!act) return;
+    var what = act.getAttribute('data-cx');
+    if (what === 'change') { if (okToLeave()) renderPicker(); }
+    else if (what === 'new') startNew();
+    else if (what === 'back') { if (okToLeave()) renderCustomer(customer); }
+    else if (what === 'reload') { if (cx && cx.id && window.confirm('Reload the latest saved answers? Anything you changed since your last save will be lost.')) { dirty = false; loadExperience(cx.id); } }
+  });
+
+  wizardForm.addEventListener('click', function (e) {
+    var adv = e.target.closest('[data-advance]');
+    if (adv) {
+      var to = adv.getAttribute('data-advance');
+      var msg = to === 'service'
+        ? 'Save and hand this off to Service? Service will see these answers and finish the Service Questions.'
+        : 'Save and mark this call experience complete?';
+      if (window.confirm(msg)) save(to);
+      return;
+    }
+    if (e.target.closest('[data-save]')) save('');
+  });
+  hdrSave.addEventListener('click', function () { save(''); });
+
+  // ---------------------------------------------------------------------
   buildWizard();
-  recompute();
+  (function init() {
+    var params = new URLSearchParams(location.search);
+    var expId = parseInt(params.get('experience') || '', 10);
+    var custId = parseInt(params.get('customer_id') || '', 10);
+    if (expId > 0) loadExperience(expId);
+    else if (custId > 0) renderCustomer({ id: custId, name: params.get('customer_name') || 'Customer #' + custId });
+    else renderPicker();
+  })();
 })();
