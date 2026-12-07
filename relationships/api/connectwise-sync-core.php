@@ -186,8 +186,8 @@ function relationships_cw_sync_one_agreement(PDO $pdo, array $catalog, int $agre
         ->execute([':aid' => $agreementId]);
 
     $insert = $pdo->prepare(
-        'INSERT INTO customer_services (customer_id, pillar_id, pillar_name, service_id, service_name, product_label, qty, unit, source, cw_agreement_id)
-         VALUES (:customer_id, :pillar_id, :pillar_name, :service_id, :service_name, :product_label, :qty, :unit, \'connectwise\', :aid)'
+        'INSERT INTO customer_services (customer_id, pillar_id, pillar_name, service_id, service_name, product_label, product_identifier, qty, unit, source, cw_agreement_id)
+         VALUES (:customer_id, :pillar_id, :pillar_name, :service_id, :service_name, :product_label, :product_identifier, :qty, :unit, \'connectwise\', :aid)'
     );
 
     // PeopleFirst: CodeBlue's top-tier, most-inclusive IT Services package.
@@ -230,6 +230,8 @@ function relationships_cw_sync_one_agreement(PDO $pdo, array $catalog, int $agre
             ':service_id' => $serviceId,
             ':service_name' => $catalog[$pillarId]['services'][$serviceId],
             ':product_label' => $label,
+            // Part number, for the Cross-Sell Report's recommendation rules (2026-12-07).
+            ':product_identifier' => $productId !== '' ? $productId : null,
             ':qty' => $qty,
             ':unit' => $add['uom'] ?? null,
             ':aid' => $agreementId,

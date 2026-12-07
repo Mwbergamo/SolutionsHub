@@ -219,6 +219,10 @@ function relationships_migrate(PDO $pdo): void
     $pdo->exec('CREATE INDEX IF NOT EXISTS idx_customer_services_customer ON customer_services(customer_id)');
     relationships_add_column_if_missing($pdo, 'customer_services', 'cw_agreement_id', 'INTEGER');
     $pdo->exec('CREATE INDEX IF NOT EXISTS idx_customer_services_cw_agreement ON customer_services(cw_agreement_id)');
+    // The addition's ConnectWise product identifier (part number, e.g. CBT-MS-AV-EDR, PE-T125) --
+    // added 2026-12-07 for the Cross-Sell Report's Managed IT recommendations, whose rules key on
+    // part numbers (cross-sell-recs-core.php). Filled by the agreement sync; NULL until it next runs.
+    relationships_add_column_if_missing($pdo, 'customer_services', 'product_identifier', 'TEXT');
 
     // Queue of ConnectWise agreements to (re)sync -- populated wholesale by
     // relationships_cw_sync_start(), drained in bounded batches by
@@ -869,6 +873,32 @@ function relationships_migrate(PDO $pdo): void
             killed_by_user_id INTEGER REFERENCES crc_users(id),
             killed_by_name TEXT,
             PRIMARY KEY (customer_id, pillar_id, service_id)
+        )
+    SQL);
+
+    // Cross-Sell Report: Managed IT recommendations (cross-sell-recs-core.php) -- added 2026-12-07
+    // per Michael. A rep can mark any one recommendation "Not a fit" for a customer
+    // (cross_sell_rec_status), or take the customer off the recommendations list entirely
+    // (cross_sell_rec_removed). Both are reversible: undoing just deletes the row.
+    $pdo->exec(<<<'SQL'
+        CREATE TABLE IF NOT EXISTS cross_sell_rec_status (
+            customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+            rec_key TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'not_fit',
+            note TEXT,
+            set_by_user_id INTEGER REFERENCES crc_users(id),
+            set_by_name TEXT,
+            set_at TEXT NOT NULL DEFAULT (datetime('now')),
+            PRIMARY KEY (customer_id, rec_key)
+        )
+    SQL);
+    $pdo->exec(<<<'SQL'
+        CREATE TABLE IF NOT EXISTS cross_sell_rec_removed (
+            customer_id INTEGER PRIMARY KEY REFERENCES customers(id) ON DELETE CASCADE,
+            note TEXT,
+            removed_by_user_id INTEGER REFERENCES crc_users(id),
+            removed_by_name TEXT,
+            removed_at TEXT NOT NULL DEFAULT (datetime('now'))
         )
     SQL);
 

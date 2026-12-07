@@ -319,6 +319,8 @@
 
     report: null, // rows from checklist.php?action=summary
     reportLoading: false,
+    // Managed IT recommendations under the Cross-Sell report (api/cross-sell-recs.php, 2026-12-07)
+    recs: { loading: false, data: null, error: null, expanded: {}, query: '', showRemoved: false, busy: {} },
 
     queue: null, // customers from checklist.php?action=queue
     queueLoading: false,
@@ -2850,6 +2852,201 @@
     });
   }
 
+  // ---- Managed IT recommendations (api/cross-sell-recs.php) -- added 2026-12-07 per Michael ----
+  // Under the Cross-Sell step table: every active customer whose agreements are missing products they
+  // should have (by workstations / servers / Microsoft 365) or who has an upgrade opportunity
+  // (legacy firewall, legacy EDR, patch management -> PeopleFirst, phones without Managed Care).
+  // Expand a customer to see each recommendation and why; mark any one "Not a fit", or take the
+  // customer off the list. Export downloads everything (including Not a fit / removed) as a CSV.
+  function loadRecs() {
+    state.recs.loading = true;
+    state.recs.error = null;
+    apiGet('api/cross-sell-recs.php?action=list').then(function (r) {
+      state.recs.loading = false;
+      if (r.data && r.data.ok) state.recs.data = r.data.customers;
+      else state.recs.error = (r.data && r.data.error) || 'Could not load recommendations.';
+      render();
+    }).catch(function () {
+      state.recs.loading = false;
+      state.recs.error = 'Could not load recommendations — check your connection and try again.';
+      render();
+    });
+  }
+
+  function recsFind(customerId) {
+    return (state.recs.data || []).filter(function (c) { return c.customer_id === customerId; })[0] || null;
+  }
+
+  function recsSetNotFit(customerId, key, notFit) {
+    var c = recsFind(customerId);
+    if (!c) return;
+    var rec = c.recs.filter(function (r) { return r.key === key; })[0];
+    if (!rec) return;
+    var note = '';
+    if (notFit) {
+      note = window.prompt('Why isn’t ' + rec.label + ' a fit for ' + c.customer_name + '? (optional)', '');
+      if (note === null) return; // cancelled
+    }
+    var busyKey = customerId + ':' + key;
+    state.recs.busy[busyKey] = true;
+    render();
+    apiPost('api/cross-sell-recs.php?action=set_status', { customer_id: customerId, rec_key: key, not_fit: notFit, note: note }).then(function (r) {
+      delete state.recs.busy[busyKey];
+      if (r.data && r.data.ok) {
+        rec.not_fit = notFit;
+        rec.note = notFit ? (note || null) : null;
+        rec.set_by_name = notFit ? (state.user && state.user.name) || 'You' : null;
+        rec.set_at = notFit ? new Date().toISOString().slice(0, 19).replace('T', ' ') : null;
+        c.open_count = c.recs.filter(function (x) { return !x.not_fit; }).length;
+      } else {
+        window.alert((r.data && r.data.error) || 'Could not save that.');
+      }
+      render();
+    }).catch(function () {
+      delete state.recs.busy[busyKey];
+      window.alert('Could not reach the server — check your connection and try again.');
+      render();
+    });
+  }
+
+  function recsSetRemoved(customerId, removed) {
+    var c = recsFind(customerId);
+    if (!c) return;
+    var note = '';
+    if (removed) {
+      note = window.prompt('Remove ' + c.customer_name + ' from the recommendations list — why aren’t they a fit? (optional)', '');
+      if (note === null) return;
+    }
+    state.recs.busy[customerId + ':customer'] = true;
+    render();
+    apiPost('api/cross-sell-recs.php?action=remove', { customer_id: customerId, removed: removed, note: note }).then(function (r) {
+      delete state.recs.busy[customerId + ':customer'];
+      if (r.data && r.data.ok) {
+        c.removed = removed ? { note: note || null, by: (state.user && state.user.name) || 'You', at: new Date().toISOString().slice(0, 19).replace('T', ' ') } : null;
+      } else {
+        window.alert((r.data && r.data.error) || 'Could not save that.');
+      }
+      render();
+    }).catch(function () {
+      delete state.recs.busy[customerId + ':customer'];
+      window.alert('Could not reach the server — check your connection and try again.');
+      render();
+    });
+  }
+
+  function recsShortDate(s) {
+    if (!s) return '';
+    var d = new Date(String(s).replace(' ', 'T') + (String(s).indexOf('Z') === -1 ? 'Z' : ''));
+    return isNaN(d.getTime()) ? s : d.toLocaleDateString();
+  }
+
+  function recsPanelHtml() {
+    var R = state.recs;
+    var html = '<div class="recs-panel">' +
+      '<div class="recs-head">' +
+        '<div><div class="recs-title">Managed IT Services — Recommendations</div>' +
+        '<div class="recs-sub">Products each customer should have but isn’t on their agreement, based on their workstations, servers and Microsoft 365 licenses, plus upgrade opportunities. Expand a customer to see why; mark anything that isn’t a fit.</div></div>' +
+        '<button type="button" class="recs-export" data-action="recs-export"' + (R.data && R.data.length ? '' : ' disabled') + '>Export to Excel (.csv)</button>' +
+      '</div>';
+    if (R.loading && !R.data) return html + '<div class="loading">Loading recommendations…</div></div>';
+    if (R.error) return html + '<div class="error-banner">' + escapeHtml(R.error) + '</div></div>';
+    var all = R.data || [];
+    var q = (R.query || '').trim().toLowerCase();
+    var matchesQuery = function (c) {
+      if (!q) return true;
+      return (c.customer_name + ' ' + c.recs.map(function (r) { return r.label; }).join(' ')).toLowerCase().indexOf(q) !== -1;
+    };
+    var active = all.filter(function (c) { return !c.removed && matchesQuery(c); });
+    var removed = all.filter(function (c) { return !!c.removed && matchesQuery(c); });
+    var openTotal = all.filter(function (c) { return !c.removed; }).reduce(function (n, c) { return n + c.open_count; }, 0);
+
+    html += '<div class="recs-tools">' +
+      '<input id="recsSearchInput" class="recs-search" type="text" placeholder="Filter by customer or product…" value="' + escapeHtml(R.query || '') + '">' +
+      '<div class="recs-count">' + all.filter(function (c) { return !c.removed; }).length + ' customers · ' + openTotal + ' open recommendations</div>' +
+    '</div>';
+    if (!all.length) {
+      return html + '<div class="empty-state">No recommendations right now. (They’re built from the agreement sync — if it hasn’t run since this feature was added, run Sync Now.)</div></div>';
+    }
+    if (!active.length) html += '<div class="empty-state">No customers match.</div>';
+    html += '<div class="recs-list">';
+    active.forEach(function (c) { html += recsCustomerHtml(c); });
+    html += '</div>';
+
+    if (removed.length) {
+      html += '<button type="button" class="recs-removed-toggle" data-action="recs-toggle-removed">' +
+        (R.showRemoved ? '▾' : '▸') + ' Removed from this list (' + removed.length + ')</button>';
+      if (R.showRemoved) {
+        html += '<div class="recs-list recs-list-removed">';
+        removed.forEach(function (c) { html += recsCustomerHtml(c); });
+        html += '</div>';
+      }
+    }
+    return html + '</div>';
+  }
+
+  function recsCustomerHtml(c) {
+    var R = state.recs;
+    var open = !!R.expanded[c.customer_id];
+    var chips = [];
+    if (c.signals.workstations) chips.push('Workstations');
+    if (c.signals.servers) chips.push('Servers');
+    if (c.signals.m365) chips.push('Microsoft 365');
+    var busyCust = !!R.busy[c.customer_id + ':customer'];
+    var html = '<div class="recs-customer' + (c.removed ? ' is-removed' : '') + '">' +
+      '<div class="recs-customer-row">' +
+        '<button type="button" class="recs-customer-name" data-action="recs-toggle" data-customer="' + c.customer_id + '" aria-expanded="' + open + '">' +
+          '<span class="recs-chevron">' + (open ? '▾' : '▸') + '</span>' + escapeHtml(c.customer_name) +
+        '</button>' +
+        '<span class="recs-badge' + (c.open_count ? '' : ' zero') + '">' + c.open_count + ' open</span>' +
+        chips.map(function (x) { return '<span class="recs-chip">' + x + '</span>'; }).join('') +
+        '<span class="recs-row-actions">' +
+          '<button type="button" class="recs-link" data-action="recs-open-customer" data-customer="' + c.customer_id + '">Open dashboard</button>' +
+          (c.removed
+            ? '<button type="button" class="recs-link" data-action="recs-restore" data-customer="' + c.customer_id + '"' + (busyCust ? ' disabled' : '') + '>Restore</button>'
+            : '<button type="button" class="recs-link recs-danger" data-action="recs-remove" data-customer="' + c.customer_id + '"' + (busyCust ? ' disabled' : '') + ' title="Not a fit — take this customer off the list">Remove (not a fit)</button>') +
+        '</span>' +
+      '</div>';
+    if (c.removed) {
+      html += '<div class="recs-removed-note">Removed by ' + escapeHtml(c.removed.by || '—') + ' on ' + escapeHtml(recsShortDate(c.removed.at)) +
+        (c.removed.note ? ' — “' + escapeHtml(c.removed.note) + '”' : '') + '</div>';
+    }
+    if (open) {
+      html += '<div class="recs-items">';
+      c.recs.forEach(function (r) {
+        var busy = !!R.busy[c.customer_id + ':' + r.key];
+        html += '<div class="recs-item' + (r.not_fit ? ' is-not-fit' : '') + '">' +
+          '<span class="recs-type ' + (r.type === 'upgrade' ? 'upgrade' : 'missing') + '">' + (r.type === 'upgrade' ? 'Opportunity' : 'Missing') + '</span>' +
+          '<div class="recs-item-main"><div class="recs-item-label">' + escapeHtml(r.label) + '</div>' +
+            '<div class="recs-item-why">' + escapeHtml(r.reasons.join(' · ')) + '</div>' +
+            (r.not_fit ? '<div class="recs-item-fit">Not a fit — ' + escapeHtml(r.set_by_name || '') + (r.set_at ? ', ' + escapeHtml(recsShortDate(r.set_at)) : '') + (r.note ? ': “' + escapeHtml(r.note) + '”' : '') + '</div>' : '') +
+          '</div>' +
+          (r.not_fit
+            ? '<button type="button" class="recs-link" data-action="recs-undo-not-fit" data-customer="' + c.customer_id + '" data-key="' + r.key + '"' + (busy ? ' disabled' : '') + '>Undo</button>'
+            : '<button type="button" class="recs-fit-btn" data-action="recs-not-fit" data-customer="' + c.customer_id + '" data-key="' + r.key + '"' + (busy ? ' disabled' : '') + '>Not a fit</button>') +
+        '</div>';
+      });
+      html += '</div>';
+    }
+    return html + '</div>';
+  }
+
+  // Step-queue list: take a customer off this service's list (same "Kill Opportunity" as the
+  // customer's own checklist panel, reversible from there).
+  function queueRemoveCustomer(customerId) {
+    var qp = state.queueParams || {};
+    var c = (state.queue || []).filter(function (x) { return String(x.customer_id) === String(customerId); })[0];
+    if (!c || !window.confirm('Remove ' + c.customer_name + ' from the ' + (qp.serviceName || '') + ' cross-sell list? You can undo this from their dashboard’s Cross-Sell Checklist.')) return;
+    apiPost('api/checklist.php?action=kill', { customer_id: Number(customerId), pillar_id: qp.pillarId, service_id: qp.serviceId, killed: true }).then(function (r) {
+      if (r.data && r.data.ok) {
+        state.queue = state.queue.filter(function (x) { return x !== c; });
+        state.report = null; // counts changed; reload when they go back
+      } else {
+        window.alert((r.data && r.data.error) || 'Could not remove that customer.');
+      }
+      render();
+    }).catch(function () { window.alert('Could not reach the server — check your connection and try again.'); });
+  }
+
   function loadQueue(pillarId, serviceId, step, pillarName, serviceName) {
     state.queueLoading = true;
     state.queue = null;
@@ -4413,6 +4610,10 @@
     // mutation, is the only reliable way to know it was focused.
     var searchFocus = captureSearchFocus();
     var documentSearchFocus = captureDocumentSearchFocus();
+    var recsSearchFocus = (function () {
+      var el = document.getElementById('recsSearchInput');
+      return el && document.activeElement === el ? { start: el.selectionStart, end: el.selectionEnd } : null;
+    })();
     // Same idea for the Overview list's own scroll position (added
     // 2026-10-07, per Michael: hovering/clicking the Opportunity/Risk badge
     // was jumping a scrolled customer list back to the top) -- re-creating
@@ -4435,6 +4636,10 @@
     if (window.CBTFavorites) window.CBTFavorites.refreshButtons();
     restoreSearchFocus(searchFocus);
     restoreDocumentSearchFocus(documentSearchFocus);
+    if (recsSearchFocus) {
+      var recsEl = document.getElementById('recsSearchInput');
+      if (recsEl) { recsEl.focus(); try { recsEl.setSelectionRange(recsSearchFocus.start, recsSearchFocus.end); } catch (err) { /* ignore */ } }
+    }
     adjustOverviewListScroll();
     restoreOverviewListScroll(overviewScroll);
   }
@@ -4717,10 +4922,10 @@
     html += peopleFirstSummaryHtml();
 
     if (state.reportLoading || !state.report) {
-      return html + '<div class="loading">Loading report…</div>';
+      return html + '<div class="loading">Loading report…</div>' + recsPanelHtml();
     }
     if (state.report.length === 0) {
-      return html + '<div class="empty-state">No cross-sell activity yet.</div>';
+      return html + '<div class="empty-state">No cross-sell activity yet.</div>' + recsPanelHtml();
     }
 
     html += '<div class="report-table-wrap"><table class="report-table"><thead><tr>' +
@@ -4742,7 +4947,7 @@
     });
 
     html += '</tbody></table></div>';
-    return html;
+    return html + recsPanelHtml();
   }
 
   function reportCellHtml(row, step, count) {
@@ -4832,6 +5037,7 @@
     state.queue.forEach(function (c) {
       html += '<div class="queue-item" data-action="open-queue-customer" data-customer="' + c.customer_id + '">' +
         '<div class="queue-item-name">' + escapeHtml(c.customer_name) + '</div>' +
+        '<button type="button" class="queue-item-remove" data-action="queue-remove-customer" data-customer="' + c.customer_id + '" title="Not a fit — take them off this list">Not a fit</button>' +
         '<div class="queue-item-go">Open →</div>' +
       '</div>';
     });
@@ -9743,6 +9949,14 @@
       });
     }
 
+    var recsSearchInput = document.getElementById('recsSearchInput');
+    if (recsSearchInput) {
+      recsSearchInput.addEventListener('input', function (e) {
+        state.recs.query = e.target.value;
+        render();
+      });
+    }
+
     var documentSearchInput = document.getElementById('documentSearchInput');
     if (documentSearchInput) {
       documentSearchInput.addEventListener('input', function (e) {
@@ -10007,6 +10221,7 @@
       state.view = 'report';
       loadReport();
       loadPeopleFirstSummary();
+      loadRecs();
     } else if (action === 'show-dashboard') {
       state.view = 'dashboard';
       state.error = null;
@@ -10135,6 +10350,25 @@
       state.view = 'report';
       state.error = null;
       render();
+      if (!state.report) loadReport();
+    } else if (action === 'queue-remove-customer') {
+      queueRemoveCustomer(el.getAttribute('data-customer'));
+    } else if (action === 'recs-toggle') {
+      var rcid = parseInt(el.getAttribute('data-customer'), 10);
+      state.recs.expanded[rcid] = !state.recs.expanded[rcid];
+      render();
+    } else if (action === 'recs-not-fit' || action === 'recs-undo-not-fit') {
+      recsSetNotFit(parseInt(el.getAttribute('data-customer'), 10), el.getAttribute('data-key'), action === 'recs-not-fit');
+    } else if (action === 'recs-remove' || action === 'recs-restore') {
+      recsSetRemoved(parseInt(el.getAttribute('data-customer'), 10), action === 'recs-remove');
+    } else if (action === 'recs-toggle-removed') {
+      state.recs.showRemoved = !state.recs.showRemoved;
+      render();
+    } else if (action === 'recs-export') {
+      window.location.href = 'api/cross-sell-recs.php?action=export';
+    } else if (action === 'recs-open-customer') {
+      state.view = 'dashboard';
+      selectCustomer(el.getAttribute('data-customer'));
     } else if (action === 'open-queue-customer') {
       var qp = state.queueParams;
       openCustomerAtChecklist(el.getAttribute('data-customer'), qp.pillarId, qp.serviceId, qp.serviceName);

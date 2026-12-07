@@ -4082,3 +4082,46 @@ table.top-clients-table tr:first-child td { font-weight: 600; }
   .m365-table th:nth-child(3), .m365-table td:nth-child(3) { display: none; }
   .renewals-link { flex-basis: 100%; }
 }
+
+/* ---- Cross-Sell Report: Managed IT recommendations (2026-12-07) ---- */
+.queue-item-remove { margin-left: auto; margin-right: 14px; background: #fff; border: 1px solid #F0C7C4; color: #A92321; font-size: 12px; font-weight: 700; padding: 6px 12px; border-radius: 999px; cursor: pointer; font-family: inherit; }
+.queue-item-remove:hover { background: #FBE6E4; }
+.recs-panel { margin-top: 28px; background: #FFFFFF; border: 1px solid #E2E6EE; border-radius: 16px; padding: 20px 22px; }
+.recs-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.recs-title { font-family: 'Plus Jakarta Sans', sans-serif; font-size: 18px; font-weight: 700; color: #1A2238; }
+.recs-sub { margin-top: 4px; font-size: 12.5px; color: #5A6275; line-height: 1.5; max-width: 760px; }
+.recs-export { flex: 0 0 auto; background: #2F5BB8; color: #fff; border: none; font-size: 13px; font-weight: 700; padding: 9px 16px; border-radius: 999px; cursor: pointer; font-family: inherit; }
+.recs-export:disabled { opacity: .5; cursor: default; }
+.recs-tools { display: flex; align-items: center; gap: 14px; margin: 16px 0 10px; flex-wrap: wrap; }
+.recs-search { flex: 1 1 260px; max-width: 420px; padding: 9px 12px; border: 1px solid #D6DCE7; border-radius: 10px; font-size: 13.5px; font-family: inherit; background: #F7F8FB; }
+.recs-count { font-size: 12.5px; font-weight: 600; color: #5A6275; }
+.recs-list { display: flex; flex-direction: column; gap: 8px; }
+.recs-customer { border: 1px solid #E2E6EE; border-radius: 12px; padding: 10px 14px; background: #FBFCFE; }
+.recs-customer.is-removed { opacity: .75; }
+.recs-customer-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.recs-customer-name { background: none; border: none; padding: 2px 0; font-size: 14.5px; font-weight: 700; color: #1A2238; cursor: pointer; font-family: inherit; text-align: left; display: inline-flex; align-items: center; gap: 6px; }
+.recs-chevron { color: #5A6275; font-size: 12px; width: 12px; }
+.recs-badge { font-size: 11.5px; font-weight: 700; color: #fff; background: #2F5BB8; padding: 2px 9px; border-radius: 999px; }
+.recs-badge.zero { background: #C9D0DC; }
+.recs-chip { font-size: 11px; font-weight: 600; color: #33394A; background: #EEF1F6; padding: 2px 8px; border-radius: 999px; }
+.recs-row-actions { margin-left: auto; display: flex; gap: 6px; }
+.recs-link { background: none; border: none; color: #2F5BB8; font-size: 12.5px; font-weight: 700; cursor: pointer; padding: 4px 6px; font-family: inherit; }
+.recs-link.recs-danger { color: #A92321; }
+.recs-link:disabled { opacity: .5; cursor: default; }
+.recs-removed-note { margin: 4px 0 0 18px; font-size: 12px; color: #5A6275; }
+.recs-items { margin: 10px 0 2px 18px; display: flex; flex-direction: column; gap: 6px; }
+.recs-item { display: flex; align-items: flex-start; gap: 10px; background: #fff; border: 1px solid #E8EBF1; border-radius: 10px; padding: 9px 12px; }
+.recs-item.is-not-fit { background: #F6F7F9; }
+.recs-item.is-not-fit .recs-item-label { text-decoration: line-through; color: #7A8296; }
+.recs-type { flex: 0 0 auto; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; padding: 3px 8px; border-radius: 999px; margin-top: 1px; }
+.recs-type.missing { background: #ECF4FE; color: #2F5BB8; }
+.recs-type.upgrade { background: #FFF4DC; color: #7D5E07; }
+.recs-item-main { flex: 1; min-width: 0; }
+.recs-item-label { font-size: 13.5px; font-weight: 700; color: #1A2238; }
+.recs-item-why { margin-top: 2px; font-size: 12px; color: #5A6275; }
+.recs-item-fit { margin-top: 3px; font-size: 12px; font-weight: 600; color: #7A8296; }
+.recs-fit-btn { flex: 0 0 auto; background: #fff; border: 1px solid #D6DCE7; color: #33394A; font-size: 12px; font-weight: 700; padding: 6px 12px; border-radius: 999px; cursor: pointer; font-family: inherit; }
+.recs-fit-btn:hover:not(:disabled) { border-color: #A92321; color: #A92321; }
+.recs-fit-btn:disabled { opacity: .5; cursor: default; }
+.recs-removed-toggle { margin-top: 14px; background: none; border: none; color: #5A6275; font-size: 13px; font-weight: 700; cursor: pointer; padding: 4px 0; font-family: inherit; }
+.recs-list-removed { margin-top: 6px; }
