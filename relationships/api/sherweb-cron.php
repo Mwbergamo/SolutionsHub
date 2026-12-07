@@ -2,7 +2,8 @@
 /**
  * relationships/api/sherweb-cron.php
  *
- * CLI entry point for the nightly Sherweb (Cumulus) renewal sync, run as a
+ * CLI entry point for the nightly Sherweb (Cumulus) renewal sync (and, since
+ * 2026-12-07, the Provided Licenses catalog refresh), run as a
  * cPanel cron job (Advanced -> Cron Jobs), e.g. once a day at 5:15 AM:
  *
  *   15 5 * * * php /home/USERNAME/public_html/relationships/api/sherweb-cron.php
@@ -21,7 +22,7 @@ if (PHP_SAPI !== 'cli') {
     exit('This script is CLI-only.');
 }
 
-require_once __DIR__ . '/sherweb-core.php';
+require_once __DIR__ . '/sherweb-catalog-core.php';
 
 set_time_limit(0);
 $pdo = relationships_db();
@@ -49,4 +50,15 @@ do {
 echo '[' . date('c') . '] Done. ' . count($errors) . " customer(s) failed.\n";
 foreach ($errors as $e) {
     echo "  - {$e['customer']}: {$e['error']}\n";
+}
+
+// Provided Licenses catalog (added 2026-12-07): refresh the Microsoft catalog + prices the Solutions
+// Hub quotes from. A failure here leaves yesterday's catalog in place.
+echo '[' . date('c') . "] Refreshing the Provided Licenses catalog...\n";
+try {
+    $cat = relationships_sherweb_catalog_sync($pdo);
+    echo "  {$cat['items']} products, {$cat['priced']} priced.\n";
+} catch (Throwable $e) {
+    fwrite(STDERR, 'Catalog refresh failed: ' . $e->getMessage() . "\n");
+    exit(1);
 }

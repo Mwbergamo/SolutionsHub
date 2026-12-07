@@ -108,6 +108,9 @@ function relationships_sherweb_config(): array
         'warning_days' => max(1, min(180, (int) ($raw['warning_days'] ?? 30))),
         'alert_term_types' => array_values(array_map('strval', (array) ($raw['alert_term_types'] ?? ['Annual', 'Biennial', 'Triennial']))),
         'microsoft_only' => (bool) ($raw['microsoft_only'] ?? true),
+        // Provided Licenses catalog (sherweb-catalog-core.php): the Sherweb customer whose catalog and
+        // price list the Hub quotes from. '' = use the first active Sherweb customer.
+        'catalog_customer_id' => trim((string) ($raw['catalog_customer_id'] ?? '')),
     ];
     if (!isset($GLOBALS['relationships_sherweb_config_override'])) {
         $config = $cfg;
@@ -223,16 +226,31 @@ function relationships_sherweb_token(bool $forceNew = false): string
 /** GET a Service Provider API path, e.g. "/service-provider/v1/customers". */
 function relationships_sherweb_get(string $path, array $query = []): array
 {
+    return relationships_sherweb_request('GET', $path, $query);
+}
+
+/**
+ * Any Service Provider API call. $jsonBody (POST) is sent as JSON. Added 2026-12-07 for the
+ * Provided Licenses catalog, whose pricing call (GetCustomerCatalogItemsPricingInformation) is a
+ * read-only POST. Same retries and error handling as before for every caller.
+ */
+function relationships_sherweb_request(string $method, string $path, array $query = [], ?array $jsonBody = null): array
+{
     $cfg = relationships_sherweb_config();
     $url = $cfg['base_url'] . $path . ($query ? '?' . http_build_query($query) : '');
     $token = relationships_sherweb_token();
+    $payload = $jsonBody === null ? null : (string) json_encode($jsonBody);
     for ($attempt = 0; $attempt < 3; $attempt++) {
-        [$status, $body] = relationships_sherweb_http('GET', $url, [
+        $headers = [
             'Authorization: Bearer ' . $token,
             'Ocp-Apim-Subscription-Key: ' . $cfg['subscription_key'],
             'Accept: application/json',
             'Accept-Language: en',
-        ]);
+        ];
+        if ($payload !== null) {
+            $headers[] = 'Content-Type: application/json';
+        }
+        [$status, $body] = relationships_sherweb_http($method, $url, $headers, $payload);
         if ($status === 401 && $attempt === 0) { // token revoked/expired early: get a fresh one once
             $token = relationships_sherweb_token(true);
             continue;

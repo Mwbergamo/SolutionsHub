@@ -15,9 +15,11 @@
  *   - Client Secret    -> client_secret   (shown once, at creation)
  *   - Subscription Key -> subscription_key
  *
- * Access is READ-ONLY by design in this app: it only calls GetCustomers and
- * GetCustomerSubscriptionsDetails. Nothing here changes a license quantity,
- * places an order or cancels a subscription.
+ * Access is READ-ONLY by design in this app: it only calls GetCustomers,
+ * GetCustomerSubscriptionsDetails, GetCustomerCatalog and
+ * GetCustomerCatalogItemsPricingInformation (a POST, but read-only).
+ * Nothing here changes a license quantity, places an order or cancels a
+ * subscription.
  *
  * Sherweb limits (developers.sherweb.com/docs/limits): 3 concurrent
  * requests, 100 requests/minute and 10,000/day per API, and no calls from
@@ -46,4 +48,11 @@ return [
     // Only Microsoft products raise cards (Sherweb also resells Acronis,
     // Keeper, etc.). Set false to include every vendor.
     // 'microsoft_only' => true,
+
+    // Provided Licenses (Solutions Hub > IT Services): the Sherweb customer
+    // id (a GUID, from Cumulus) whose catalog and price list reps quote
+    // from. Sherweb only publishes catalogs per customer, so pick one on
+    // your standard price list -- your own internal tenant is ideal. Left
+    // blank, the first active Sherweb customer is used.
+    // 'catalog_customer_id' => '',
 ];

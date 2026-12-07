@@ -877,6 +877,115 @@ document.documentElement.setAttribute('data-theme', 'light');
             </div>
           </sc-if>
 
+          <sc-if value="{{isLicenses}}" hint-placeholder-val="{{false}}">
+            <div style="margin-top:26px;">
+              <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+                <div>
+                  <div style="font-size:12.5px;font-weight:700;color:var(--cbt-text-on-dark-primary);text-transform:uppercase;letter-spacing:.05em;">Find a license</div>
+                  <div style="margin-top:4px;font-size:12.5px;color:var(--cbt-text-on-light-muted);">Search by name or SKU. Prices are CodeBlue's current Sherweb price list, per license.</div>
+                </div>
+                <sc-if value="{{licensesVM.canSync}}" hint-placeholder-val="{{false}}">
+                  <button data-on-click="{{licensesVM.onSync}}" style="background:transparent;border:1px solid var(--cbt-border-control,#D6DCE7);color:var(--cbt-text-on-dark-primary);font-size:12.5px;font-weight:700;padding:8px 14px;border-radius:999px;cursor:pointer;">{{licensesVM.syncLabel}}</button>
+                </sc-if>
+              </div>
+              <div style="margin-top:6px;font-size:12px;font-weight:600;color:var(--cbt-text-on-light-muted);">{{licensesVM.syncMsg}}</div>
+
+              <div style="margin-top:10px;background:var(--cbt-card-bg,#fff);border:1px solid var(--cbt-border-control,#D6DCE7);border-radius:12px;padding:0 14px;display:flex;align-items:center;gap:10px;">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--cbt-text-on-dark-muted)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+                <input value="{{licensesVM.query}}" data-on-input="{{licensesVM.onQueryInput}}" placeholder="e.g. Business Premium, Exchange, Copilot, BitTitan…" style="flex:1;border:none;outline:none;background:transparent;font-family:'Inter',sans-serif;font-size:14.5px;color:var(--cbt-text-on-light-primary);padding:12px 0;">
+              </div>
+
+              <sc-if value="{{licensesVM.hasTermChips}}" hint-placeholder-val="{{false}}">
+                <div style="margin-top:12px;display:flex;flex-wrap:wrap;gap:8px;">
+                  <sc-for list="{{licensesVM.termChips}}" as="chip" hint-placeholder-count="3">
+                    <button data-on-click="{{chip.onClick}}" style="{{chip.chipStyle}}">{{chip.label}}</button>
+                  </sc-for>
+                </div>
+              </sc-if>
+
+              <sc-if value="{{licensesVM.isReady}}" hint-placeholder-val="{{false}}">
+                <div style="margin-top:12px;font-size:12px;color:var(--cbt-text-on-light-muted);">{{licensesVM.statusText}}</div>
+              </sc-if>
+              <sc-if value="{{licensesVM.hasSyncWarning}}" hint-placeholder-val="{{false}}">
+                <div style="margin-top:10px;background:var(--cbt-badge-amber-bg,#FFF4DC);color:var(--cbt-badge-amber-text,#7D5E07);font-size:12.5px;font-weight:600;padding:9px 12px;border-radius:10px;">{{licensesVM.syncWarningText}}</div>
+              </sc-if>
+              <sc-if value="{{licensesVM.isLoading}}" hint-placeholder-val="{{false}}">
+                <div style="margin-top:14px;font-size:13px;color:var(--cbt-text-on-light-muted);">Loading Sherweb licenses…</div>
+              </sc-if>
+              <sc-if value="{{licensesVM.hasError}}" hint-placeholder-val="{{false}}">
+                <div style="margin-top:14px;font-size:13px;font-weight:600;color:#CB2A2D;">{{licensesVM.errorText}}</div>
+              </sc-if>
+
+              <div style="margin-top:14px;display:flex;flex-direction:column;gap:8px;">
+                <sc-for list="{{licensesVM.rows}}" as="row" hint-placeholder-count="5">
+                  <div style="{{row.rowStyle}}">
+                    <div style="flex:1 1 260px;min-width:0;">
+                      <div style="font-weight:700;font-size:14.5px;color:var(--cbt-text-on-light-primary);">{{row.name}}</div>
+                      <div style="margin-top:3px;font-size:11.5px;color:var(--cbt-text-on-light-muted);font-family:'JetBrains Mono',monospace;">{{row.sub}}</div>
+                      <sc-if value="{{row.hasCost}}" hint-placeholder-val="{{false}}">
+                        <div style="margin-top:4px;font-size:11.5px;font-weight:700;color:#926911;">{{row.costText}}</div>
+                      </sc-if>
+                    </div>
+                    <sc-if value="{{row.isRecurring}}" hint-placeholder-val="{{true}}">
+                      <div style="display:flex;gap:18px;text-align:right;">
+                        <div><div style="font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--cbt-text-on-light-muted);">Per month</div><div style="font-size:14px;font-weight:700;color:var(--cbt-text-on-light-primary);">{{row.perMonthText}}</div></div>
+                        <div><div style="font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--cbt-text-on-light-muted);">Per year</div><div style="font-size:14px;font-weight:700;color:var(--cbt-text-on-light-primary);">{{row.perYearText}}</div></div>
+                      </div>
+                    </sc-if>
+                    <sc-if value="{{row.hasOneTime}}" hint-placeholder-val="{{false}}">
+                      <div style="text-align:right;"><div style="font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--cbt-text-on-light-muted);">One-time</div><div style="font-size:14px;font-weight:700;color:var(--cbt-text-on-light-primary);">{{row.oneTimeText}}</div><div style="font-size:11px;color:var(--cbt-text-on-light-muted);">{{row.unit}}</div></div>
+                    </sc-if>
+                    <sc-if value="{{row.hasSetup}}" hint-placeholder-val="{{false}}">
+                      <div style="font-size:11.5px;color:var(--cbt-text-on-light-muted);">{{row.setupText}}</div>
+                    </sc-if>
+                    <div style="display:flex;align-items:center;gap:8px;">
+                      <button data-on-click="{{row.dec}}" aria-label="Fewer" style="width:30px;height:30px;border-radius:999px;background:var(--cbt-bg-control-3);border:none;color:var(--cbt-text-on-dark-primary);font-size:17px;font-weight:700;cursor:pointer;line-height:1;">−</button>
+                      <input type="number" min="0" value="{{row.qtyText}}" data-on-input="{{row.onQtyInput}}" aria-label="Quantity" style="width:58px;text-align:center;font-size:14px;font-weight:700;padding:6px 4px;border:1px solid var(--cbt-border-control,#D6DCE7);border-radius:8px;background:#fff;color:var(--cbt-text-on-light-primary);">
+                      <button data-on-click="{{row.inc}}" aria-label="More" style="width:30px;height:30px;border-radius:999px;background:{{accentColor}};border:none;color:white;font-size:17px;font-weight:700;cursor:pointer;line-height:1;">+</button>
+                    </div>
+                  </div>
+                </sc-for>
+              </div>
+              <sc-if value="{{licensesVM.noRows}}" hint-placeholder-val="{{false}}">
+                <div style="margin-top:10px;font-size:13px;color:var(--cbt-text-on-light-muted);font-style:italic;">No licenses match your search.</div>
+              </sc-if>
+              <sc-if value="{{licensesVM.hasMore}}" hint-placeholder-val="{{false}}">
+                <div style="margin-top:10px;font-size:12.5px;color:var(--cbt-text-on-light-muted);">{{licensesVM.moreText}}</div>
+              </sc-if>
+
+              <div style="margin-top:20px;background:{{accentColor}};border-radius:14px;padding:16px 18px;">
+                <div style="font-size:11px;font-weight:700;color:#1A2238;text-transform:uppercase;letter-spacing:.05em;">Licenses on this quote</div>
+                <sc-if value="{{licensesVM.hasChosen}}" hint-placeholder-val="{{false}}">
+                  <div style="margin-top:8px;display:flex;flex-direction:column;gap:4px;">
+                    <sc-for list="{{licensesVM.chosen}}" as="c" hint-placeholder-count="2">
+                      <div style="display:flex;justify-content:space-between;gap:12px;font-size:13px;color:white;"><span>{{c.text}}</span><span style="font-weight:700;">{{c.priceText}}</span></div>
+                    </sc-for>
+                  </div>
+                </sc-if>
+                <div style="margin-top:8px;font-size:19px;font-weight:700;color:var(--cbt-text-on-dark-primary);">{{licensesVM.totalText}}</div>
+              </div>
+
+              <div style="margin-top:22px;">
+                <div style="font-size:12.5px;font-weight:700;color:var(--cbt-text-on-dark-primary);text-transform:uppercase;letter-spacing:.05em;">Rep Notes <span style="font-weight:400;text-transform:none;color:var(--cbt-text-on-dark-muted);">(optional — visible to the inside rep fulfilling this)</span></div>
+                <div style="margin-top:10px;position:relative;">
+                  <textarea value="{{licensesVM.noteText}}" data-on-input="{{licensesVM.onNoteInput}}" rows="3" placeholder="Tenant name, domains, who needs which license, migration timing…" style="width:100%;box-sizing:border-box;resize:vertical;font-family:'Inter',sans-serif;font-size:13.5px;line-height:1.5;padding:12px 44px 12px 14px;border-radius:10px;border:1px solid var(--cbt-border-control,#D6DCE7);background:var(--cbt-card-bg,#fff);color:var(--cbt-text-on-light-primary);"></textarea>
+                  <sc-if value="{{licensesVM.noteVoiceSupported}}" hint-placeholder-val="{{false}}">
+                    <button data-on-click="{{licensesVM.onNoteVoiceClick}}" aria-label="Dictate notes" style="{{licensesVM.noteVoiceBtnStyle}}">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"></rect><path d="M5 10a7 7 0 0 0 14 0"></path><line x1="12" y1="19" x2="12" y2="22"></line></svg>
+                    </button>
+                  </sc-if>
+                </div>
+                <sc-if value="{{licensesVM.noteIsListening}}" hint-placeholder-val="{{false}}">
+                  <div style="margin-top:6px;font-size:12px;color:{{accentColor}};font-weight:600;">🎙️ Listening…</div>
+                </sc-if>
+              </div>
+
+              <div style="margin-top:22px;">
+                <button data-on-click="{{licensesVM.addToSolution}}" style="background:{{accentColor}};color:white;border:none;font-size:14.5px;font-weight:700;padding:13px 24px;border-radius:999px;cursor:pointer;">{{licensesVM.addButtonLabel}}</button>
+              </div>
+            </div>
+          </sc-if>
+
           <sc-if value="{{isCategoryService}}" hint-placeholder-val="{{false}}">
             <div style="margin-top:30px;font-size:12.5px;font-weight:700;color:var(--cbt-text-on-dark-primary);text-transform:uppercase;letter-spacing:.05em;">Choose a category</div>
             <div style="margin-top:4px;font-size:12.5px;color:var(--cbt-text-on-light-muted);">Tap into a category to see the relevant products.</div>
@@ -2020,7 +2129,7 @@ document.documentElement.setAttribute('data-theme', 'light');
 </script>
 
 <script src="assets/clyde/clyde-season.js?v=1"></script>
-<script src="app.js?v=cb1"></script>
+<script src="app.js?v=cb2"></script>
 <script src="camera-plan.js?v=3"></script>
 <script src="solution-save.js?v=5"></script>
 <script src="runtime.js?v=62c06d5"></script>

@@ -631,6 +631,10 @@ var PILLARS = [
             ] }
         ]
       },
+      { id: 'provided-licenses', name: 'Provided Licenses',
+        blurb: "Microsoft 365 and other Microsoft licenses supplied and billed by CodeBlue — searchable, with current per-month and per-year pricing.",
+        methodology: "Licenses are provisioned through CodeBlue's Microsoft cloud distributor (Sherweb) and billed on the customer's CodeBlue invoice — one vendor for the licenses and the support, with license counts adjusted as staff come and go. Prices shown are CodeBlue's current price list, refreshed nightly.",
+        outcome: ['cost'], licensesView: true },
       { id: 'equipment-sales', name: 'Equipment Sales', blurb: "New computers, servers, and networking equipment from Microsoft, HP, Dell, Lenovo, and Apple — never used or reconditioned.", methodology: "Preparation (defect checks, best-practices setup) → Migration (data and settings transfer) → Installation — delivered as “a service company first.”", outcome: ['cost'],
         categories: [
           { id: 'es-computers', name: 'Computers', blurb: "Configure a new computer to spec — form factor, memory, CPU, brand, and add-ons — for the sales engineer to quote.", solutionHeading: 'Computer Purchase', pricingMode: 'parts',
@@ -1340,6 +1344,15 @@ var FIREWALL_MODELS = [
   { sku: 'PE-M590', label: 'CBM590 (Advanced Security)', rate: 1104, image: 'assets/products/firewall-large.png', specText: '6,000,000 max connections · 301–500 users · 6.8 Gbps VPN throughput' }
 ];
 
+// Provided Licenses (IT Services) extras that aren't in Sherweb -- added 2026-12-07 per Michael.
+// BitTitan: email migration tool, sold per mailbox, one-time; moves POP3/IMAP mailboxes into
+// Microsoft 365 from the user's local mailbox. $15 per mailbox, $12 our cost.
+var PROVIDED_LICENSE_EXTRAS = [
+  { sku: 'BITTITAN-MIGRATION', name: 'BitTitan Mailbox Migration', vendor: 'BitTitan', category: 'Migration', isExtra: true,
+    description: 'Email migration tool, per mailbox: moves POP3/IMAP accounts into Microsoft 365 from the user’s local mailbox.',
+    term: 'One-time', billing_cycle: 'once', fee: 15, setup_fee: 0, per_month: null, per_year: null, one_time: 15, cost: 12, unit: 'per mailbox' }
+];
+
 class Component extends DCLogic {
   constructor(props) {
     super(props);
@@ -1369,6 +1382,9 @@ class Component extends DCLogic {
       },
       miExpandedInfo: {},
       vcio: { hours: 2 },
+      // Provided Licenses (2026-12-07): Sherweb catalog load state, search/filter, and quantities.
+      licenses: { status: 'idle', items: [], error: '', syncedAt: null, syncError: '', canSync: false, configured: true, syncing: false, syncMsg: '' },
+      licenseQuery: '', licenseTerm: '', licenseQty: {}, licenseInfo: {},
       categoryProducts: {},
       categoryDeviceCounts: {},
       categoryGroupMode: {},
@@ -2711,6 +2727,147 @@ class Component extends DCLogic {
     this.setState({ selections: sel });
   }
 
+  // ---- Provided Licenses (IT Services) -- added 2026-12-07 per Michael ----------------------
+  // A searchable list of the Microsoft licenses CodeBlue resells through Sherweb (Cumulus), priced
+  // as-is from the Cumulus price list and synced nightly by relationships/api/sherweb-catalog-core.php,
+  // plus BitTitan mailbox migration (PROVIDED_LICENSE_EXTRAS). Quantities live in licenseQty (sku ->
+  // qty) and the chosen items' details in licenseInfo, so a saved solution reopens with its licenses
+  // even if Sherweb later drops a SKU. "Add to Solution" writes one 'provided-licenses' selection.
+  loadLicenses(force) {
+    var self = this;
+    var cur = this.state.licenses;
+    if (!force && cur.status !== 'idle') return;
+    this.setState({ licenses: Object.assign({}, cur, { status: 'loading', error: '' }) });
+    fetch('relationships/api/sherweb-catalog.php?action=list', { credentials: 'same-origin' })
+      .then(function (r) { return r.json().then(function (d) { d._status = r.status; return d; }, function () { return { ok: false, _status: r.status }; }); })
+      .then(function (d) {
+        var l = Object.assign({}, self.state.licenses);
+        if (d && d.ok) {
+          l.status = 'ready';
+          l.items = d.items || [];
+          l.syncedAt = d.synced_at || null;
+          l.syncError = d.error || '';
+          l.canSync = !!d.can_sync;
+          l.configured = d.configured !== false;
+        } else {
+          l.status = 'error';
+          l.error = d && d._status === 401 ? 'Sign in to see Sherweb licenses.' : ((d && d.error) || 'Could not load the Sherweb license list.');
+        }
+        self.setState({ licenses: l });
+      })
+      .catch(function () {
+        self.setState({ licenses: Object.assign({}, self.state.licenses, { status: 'error', error: 'Could not reach the server — check your connection and try again.' }) });
+      });
+  }
+
+  syncLicenses() {
+    var self = this;
+    if (this.state.licenses.syncing) return;
+    this.setState({ licenses: Object.assign({}, this.state.licenses, { syncing: true, syncMsg: 'Syncing from Sherweb — this can take a minute…' }) });
+    fetch('relationships/api/sherweb-catalog.php?action=sync', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+      .then(function (r) { return r.json().catch(function () { return { ok: false, error: 'Unexpected response (HTTP ' + r.status + ').' }; }); })
+      .then(function (d) {
+        var msg = d && d.ok ? ('✓ Synced ' + d.priced + ' priced products.') : ((d && d.error) || 'Sync failed.');
+        self.setState({ licenses: Object.assign({}, self.state.licenses, { syncing: false, syncMsg: msg }) });
+        self.loadLicenses(true);
+      })
+      .catch(function () {
+        self.setState({ licenses: Object.assign({}, self.state.licenses, { syncing: false, syncMsg: 'Sync failed — could not reach the server.' }) });
+      });
+  }
+
+  setLicenseQuery(val) { this.setState({ licenseQuery: val }); }
+  setLicenseTerm(term) { this.setState({ licenseTerm: term }); }
+
+  setLicenseQty(item, qty) {
+    qty = Math.max(0, Math.floor(Number(qty) || 0));
+    var q = Object.assign({}, this.state.licenseQty);
+    var info = Object.assign({}, this.state.licenseInfo);
+    if (qty > 0) {
+      q[item.sku] = qty;
+      info[item.sku] = {
+        sku: item.sku, name: item.name, term: item.term || '', billing_cycle: item.billing_cycle || '',
+        fee: item.fee, setup_fee: item.setup_fee || 0, per_month: item.per_month, per_year: item.per_year,
+        one_time: item.one_time, cost: item.cost == null ? null : item.cost, unit: item.unit || 'per license'
+      };
+    } else {
+      delete q[item.sku];
+      delete info[item.sku];
+    }
+    this.setState({ licenseQty: q, licenseInfo: info });
+  }
+
+  // Line math shared by the screen and the summary: per-month (billed monthly), per-year (billed
+  // annually) and one-time money for `qty` of one license, using Sherweb's own billing cycle.
+  licenseLine(info, qty) {
+    var fee = Number(info.fee) || 0;
+    var setup = (Number(info.setup_fee) || 0) * qty;
+    var cycle = info.billing_cycle;
+    var out = { monthly: 0, yearly: 0, oneTime: setup, monthlyEquiv: 0 };
+    if (cycle === 'monthly') { out.monthly = fee * qty; out.monthlyEquiv = out.monthly; }
+    else if (cycle === 'yearly' || cycle === 'annual' || cycle === 'annually') { out.yearly = fee * qty; out.monthlyEquiv = out.yearly / 12; }
+    else { out.oneTime += fee * qty; }
+    var bits = [];
+    if (out.monthly > 0) bits.push('$' + out.monthly.toFixed(2) + '/mo');
+    if (out.yearly > 0) bits.push('$' + out.yearly.toFixed(2) + '/yr billed annually');
+    if (out.oneTime > 0) bits.push('$' + out.oneTime.toFixed(2) + ' one-time');
+    out.text = bits.join(' + ') || '$0.00';
+    return out;
+  }
+
+  licenseTotals() {
+    var self = this;
+    var q = this.state.licenseQty || {};
+    var info = this.state.licenseInfo || {};
+    var t = { monthly: 0, yearly: 0, oneTime: 0, cost: 0, hasCost: false, lines: [] };
+    Object.keys(q).forEach(function (sku) {
+      var it = info[sku];
+      if (!it || !(q[sku] > 0)) return;
+      var line = self.licenseLine(it, q[sku]);
+      t.monthly += line.monthly; t.yearly += line.yearly; t.oneTime += line.oneTime;
+      t.lines.push({ sku: sku, info: it, qty: q[sku], line: line });
+    });
+    var bits = [];
+    if (t.monthly > 0) bits.push('$' + t.monthly.toFixed(2) + '/mo');
+    if (t.yearly > 0) bits.push('$' + t.yearly.toFixed(2) + '/yr billed annually');
+    if (t.oneTime > 0) bits.push('$' + t.oneTime.toFixed(2) + ' one-time');
+    t.text = bits.join(' + ');
+    return t;
+  }
+
+  addLicensesToSolution() {
+    var svc = this.findService('it', 'provided-licenses');
+    var pillarObj = this.findPillar('it');
+    if (!svc || !pillarObj) return;
+    var t = this.licenseTotals();
+    var sel = Object.assign({}, this.state.selections);
+    if (!t.lines.length) {
+      delete sel[svc.id];
+      this.setState({ selections: sel });
+      return;
+    }
+    var partsLines = t.lines.map(function (l) {
+      var unitText = l.info.billing_cycle === 'monthly' ? ('$' + Number(l.info.fee).toFixed(2) + '/mo each')
+        : (l.info.billing_cycle === 'once' ? ('$' + Number(l.info.fee).toFixed(2) + ' each, one-time') : ('$' + Number(l.info.fee).toFixed(2) + '/yr each'));
+      return {
+        label: l.info.name + (l.info.term && l.info.billing_cycle !== 'once' ? ' (' + l.info.term + ')' : ''), sku: l.sku, qty: String(l.qty), brand: null, specs: [unitText],
+        priceText: l.line.text,
+        // Inside Sales table: monthly-equivalent unit/line price for recurring licenses, the one-time
+        // amount for one-time items.
+        unitPrice: l.info.billing_cycle === 'once' ? Number(l.info.fee) : (l.line.monthlyEquiv / l.qty),
+        extPrice: l.info.billing_cycle === 'once' ? l.line.oneTime : l.line.monthlyEquiv
+      };
+    });
+    var optionLabel = t.lines.map(function (l) { return l.info.name + ' ×' + l.qty; }).join(', ') + ' — ' + t.text;
+    sel[svc.id] = {
+      pillarId: pillarObj.id, pillarName: pillarObj.name, serviceName: svc.name,
+      optionId: 'licenses', optionLabel: optionLabel, optionDetail: optionLabel,
+      outcomeTags: svc.outcome, partsLines: partsLines,
+      note: this.state.categoryNotes[svc.id] || ''
+    };
+    this.setState({ selections: sel });
+  }
+
   computeManagedIT() {
     var mi = this.state.managedIT;
     var d = mi.devices;
@@ -2929,6 +3086,7 @@ class Component extends DCLogic {
       categoryProducts: clean(s.categoryProducts) || {}, categoryDeviceCounts: clean(s.categoryDeviceCounts) || {}, categoryGroupMode: clean(s.categoryGroupMode) || {},
       managedIT: managedIT, managedITNums: managedITNums, vcio: clean(s.vcio) || { hours: 2 }, scopeHourlyRate: s.scopeHourlyRate, checkout: clean(s.checkout) || {},
       projectStars: clean(s.projectStars) || {},
+      licenseQty: clean(s.licenseQty) || {}, licenseInfo: clean(s.licenseInfo) || {},
       cameraPlan: { photos: photos }, cameraPlanAutoScope: s.cameraPlanAutoScope || 0
     };
   }
@@ -2942,7 +3100,7 @@ class Component extends DCLogic {
       categoryNotes: pick('categoryNotes'), partsBillingMode: pick('partsBillingMode'), phoneSelections: pick('phoneSelections'),
       categoryProducts: pick('categoryProducts'), categoryDeviceCounts: pick('categoryDeviceCounts'), categoryGroupMode: pick('categoryGroupMode'),
       managedIT: pick('managedIT'), vcio: pick('vcio'), scopeHourlyRate: pick('scopeHourlyRate'), checkout: pick('checkout'),
-      projectStars: pick('projectStars'), cameraPlan: pick('cameraPlan'), cameraPlanAutoScope: snap.cameraPlanAutoScope || 0,
+      projectStars: pick('projectStars'), licenseQty: pick('licenseQty'), licenseInfo: pick('licenseInfo'), cameraPlan: pick('cameraPlan'), cameraPlanAutoScope: snap.cameraPlanAutoScope || 0,
       returnView: 'overview', returnPillarId: null, pillarId: null, serviceId: null, categoryId: null, view: 'summary'
     });
   }
@@ -3562,7 +3720,7 @@ class Component extends DCLogic {
       if (svc && pillarObj) {
         var hasOptions = !!svc.options;
         var currentSelForService = selections[svc.id];
-        if (svc.id === 'managed-it' || svc.id === 'vcio' || !!svc.categories) {
+        if (svc.id === 'managed-it' || svc.id === 'vcio' || svc.licensesView || !!svc.categories) {
           currentService = {
             pillarName: pillarObj.name, name: svc.name, blurb: svc.blurb, methodology: svc.methodology,
             hasOptions: false, noOptions: false,
@@ -3850,6 +4008,101 @@ class Component extends DCLogic {
         addToSolution: function () { self.addVcioToSolution(); }
       };
       Object.assign(vcioVM, buildNoteVM('vcio'));
+    }
+
+    // ---- Provided Licenses view-model (see loadLicenses/addLicensesToSolution) --------------
+    var isLicenses = (view === 'service' && this.state.serviceId === 'provided-licenses');
+    var licensesVM = null;
+    if (isLicenses) {
+      var lic = this.state.licenses;
+      if (lic.status === 'idle') setTimeout(function () { self.loadLicenses(); }, 0);
+      var licQty = this.state.licenseQty || {};
+      var licQuery = (this.state.licenseQuery || '').trim().toLowerCase();
+      var licTerm = this.state.licenseTerm || '';
+      var money = function (n) { return '$' + Number(n).toFixed(2); };
+      var allLic = PROVIDED_LICENSE_EXTRAS.concat(lic.items || []);
+      var termSet = {};
+      (lic.items || []).forEach(function (it) { if (it.term) termSet[it.term] = true; });
+      var termChips = [{ id: '', label: 'All terms' }].concat(Object.keys(termSet).sort().map(function (t) { return { id: t, label: t }; }))
+        .map(function (c) {
+          var on = c.id === licTerm;
+          return {
+            label: c.label, onClick: function () { self.setLicenseTerm(c.id); },
+            chipStyle: 'border-radius:999px;padding:7px 14px;font-size:12.5px;font-weight:700;cursor:pointer;border:1px solid ' + (on ? accentColor : 'var(--cbt-border-control,#D6DCE7)') + ';background:' + (on ? accentColor : 'var(--cbt-card-bg,#fff)') + ';color:' + (on ? '#fff' : 'var(--cbt-text-on-light-primary)') + ';'
+          };
+        });
+      var words = licQuery ? licQuery.split(/\s+/) : [];
+      var matches = allLic.filter(function (it) {
+        if (licTerm && it.term !== licTerm && !it.isExtra) return false;
+        if (!words.length) return true;
+        var hay = (it.name + ' ' + it.sku + ' ' + (it.term || '') + ' ' + (it.category || '') + ' ' + (it.description || '')).toLowerCase();
+        return words.every(function (w) { return hay.indexOf(w) !== -1; });
+      });
+      // Matching licenses that are already on the quote sort to the top.
+      matches.sort(function (a, b) { return ((licQty[b.sku] || 0) > 0) - ((licQty[a.sku] || 0) > 0); });
+      var LIC_LIMIT = 60;
+      var shown = matches.slice(0, LIC_LIMIT);
+      var cycleText = { monthly: 'billed monthly', yearly: 'billed annually', annual: 'billed annually', once: 'one-time' };
+      var licRows = shown.map(function (it) {
+        var qty = licQty[it.sku] || 0;
+        var cyc = cycleText[it.billing_cycle] || it.billing_cycle;
+        var sub = [it.sku, it.term, (cyc && String(cyc).toLowerCase() !== String(it.term || '').toLowerCase()) ? cyc : ''].filter(Boolean).join(' · ');
+        return {
+          name: it.name, sub: sub, unit: it.unit || 'per license',
+          perMonthText: it.per_month != null ? money(it.per_month) : '—',
+          perYearText: it.per_year != null ? money(it.per_year) : '—',
+          oneTimeText: it.one_time != null ? money(it.one_time) : '',
+          hasOneTime: it.one_time != null,
+          isRecurring: it.one_time == null,
+          setupText: (it.setup_fee || 0) > 0 ? ('+ ' + money(it.setup_fee) + ' setup') : '',
+          hasSetup: (it.setup_fee || 0) > 0,
+          hasCost: it.cost != null,
+          costText: it.cost != null ? ('Our cost ' + money(it.cost) + (it.billing_cycle === 'yearly' ? '/yr' : (it.billing_cycle === 'monthly' ? '/mo' : ''))) : '',
+          qty: qty,
+          qtyText: String(qty),
+          inc: function () { self.setLicenseQty(it, qty + 1); },
+          dec: function () { self.setLicenseQty(it, qty - 1); },
+          onQtyInput: function (e) { self.setLicenseQty(it, e.target.value); },
+          rowStyle: 'background:var(--cbt-card-bg,#fff);border-radius:12px;padding:14px 16px;display:flex;align-items:center;gap:16px;flex-wrap:wrap;border:2px solid ' + (qty > 0 ? accentColor : 'transparent') + ';'
+        };
+      });
+      var licT = this.licenseTotals();
+      var syncedText = '';
+      if (lic.syncedAt) {
+        var sd = new Date(String(lic.syncedAt).replace(' ', 'T') + 'Z');
+        syncedText = isNaN(sd.getTime()) ? lic.syncedAt : sd.toLocaleDateString();
+      }
+      licensesVM = {
+        query: this.state.licenseQuery || '',
+        onQueryInput: function (e) { self.setLicenseQuery(e.target.value); },
+        termChips: termChips,
+        hasTermChips: termChips.length > 2,
+        isLoading: lic.status === 'loading' || lic.status === 'idle',
+        hasError: lic.status === 'error',
+        errorText: lic.error || '',
+        isReady: lic.status === 'ready',
+        statusText: lic.status === 'ready'
+          ? ((lic.items || []).length + ' Microsoft licenses from Sherweb' + (syncedText ? ' · prices as of ' + syncedText : ''))
+          : '',
+        hasSyncWarning: lic.status === 'ready' && (!!lic.syncError || !(lic.items || []).length),
+        syncWarningText: lic.syncError ? ('Last Sherweb sync failed: ' + lic.syncError)
+          : (lic.configured === false ? 'Sherweb isn’t connected yet (sherweb-config.php). Only BitTitan is available until it is.' : 'No Sherweb licenses synced yet. An administrator can click Sync from Sherweb.'),
+        canSync: !!lic.canSync,
+        syncLabel: lic.syncing ? 'Syncing…' : 'Sync from Sherweb',
+        onSync: function () { self.syncLicenses(); },
+        syncMsg: lic.syncMsg || '',
+        rows: licRows,
+        hasRows: licRows.length > 0,
+        noRows: lic.status === 'ready' && !licRows.length,
+        moreText: matches.length > LIC_LIMIT ? ('Showing ' + LIC_LIMIT + ' of ' + matches.length + ' — keep typing to narrow the list.') : '',
+        hasMore: matches.length > LIC_LIMIT,
+        hasChosen: licT.lines.length > 0,
+        chosen: licT.lines.map(function (l) { return { text: l.info.name + ' ×' + l.qty, priceText: l.line.text }; }),
+        totalText: licT.text || '$0.00',
+        addButtonLabel: selections['provided-licenses'] ? 'Update in Solution' : 'Add to Solution',
+        addToSolution: function () { self.addLicensesToSolution(); }
+      };
+      Object.assign(licensesVM, buildNoteVM('provided-licenses'));
     }
 
     var catSvcForTiles = (view === 'service') ? this.findService(this.state.pillarId, this.state.serviceId) : null;
@@ -4802,6 +5055,8 @@ class Component extends DCLogic {
       managedItVM: managedItVM,
       isVcio: isVcio,
       vcioVM: vcioVM,
+      isLicenses: isLicenses,
+      licensesVM: licensesVM,
       isCategoryService: isCategoryService,
       categoryServiceVM: categoryServiceVM,
       isCategory: isCategory,

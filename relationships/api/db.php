@@ -1579,6 +1579,30 @@ function relationships_migrate(PDO $pdo): void
     SQL);
     $pdo->exec('CREATE INDEX IF NOT EXISTS idx_sherweb_subscriptions_customer ON sherweb_subscriptions(sherweb_customer_id)');
     $pdo->exec('CREATE INDEX IF NOT EXISTS idx_sherweb_subscriptions_term_end ON sherweb_subscriptions(term_end_date)');
+    // Provided Licenses (Solutions Hub > IT Services) -- added 2026-12-07 per Michael: the Sherweb
+    // catalog with its prices, synced by sherweb-catalog-core.php and quoted from the Hub. One row per
+    // Sherweb SKU; each sync replaces the whole table. recurring_fee/setup_fee are exactly what Sherweb's
+    // pricing call returns for the catalog customer (CodeBlue's Cumulus price list), per billing_cycle
+    // ('monthly' | 'yearly' | 'once'). cost is only filled when Sherweb's catalog itself carries one.
+    $pdo->exec(<<<'SQL'
+        CREATE TABLE IF NOT EXISTS sherweb_catalog_items (
+            sku TEXT PRIMARY KEY,
+            name TEXT NOT NULL DEFAULT '',
+            description TEXT NOT NULL DEFAULT '',
+            vendor TEXT NOT NULL DEFAULT '',
+            category TEXT NOT NULL DEFAULT '',
+            term TEXT NOT NULL DEFAULT '',
+            billing_cycle TEXT NOT NULL DEFAULT '',
+            recurring_fee REAL,
+            setup_fee REAL,
+            currency TEXT NOT NULL DEFAULT '',
+            cost REAL,
+            is_microsoft INTEGER NOT NULL DEFAULT 0,
+            priced INTEGER NOT NULL DEFAULT 0,
+            raw_json TEXT,
+            synced_at TEXT
+        )
+    SQL);
     $pdo->exec(<<<'SQL'
         CREATE TABLE IF NOT EXISTS sherweb_customer_links (
             sherweb_id TEXT PRIMARY KEY,
