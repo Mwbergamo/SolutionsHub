@@ -4,7 +4,8 @@
  *
  * Provided Licenses (Solutions Hub > IT Services) -- added 2026-12-07. See sherweb-catalog-core.php.
  *
- * GET  ?action=list    any signed-in user: { ok, items: [...], unpriced, synced_at, error, configured, can_sync }
+ * GET  ?action=list    any signed-in user: { ok, items: [...], favorites: [sku, ...], unpriced, synced_at, error, configured, can_sync }
+ * POST ?action=favorite { sku, on: bool }   any signed-in user: star/unstar for themselves -> { ok, favorites }
  * POST ?action=sync    admin: re-reads the catalog and prices from Sherweb now -> { ok, items, priced }
  * GET  ?action=probe   admin: a raw sample of what Sherweb returns (first 3 catalog objects and their
  *                      pricing) -- for checking field names, since Sherweb doesn't document the catalog shape.
@@ -20,7 +21,22 @@ $isAdmin = relationships_current_user_is_territory_admin($pdo);
 $action = $_GET['action'] ?? '';
 
 if ($action === 'list') {
-    relationships_respond(200, ['ok' => true, 'can_sync' => $isAdmin] + relationships_sherweb_catalog_list($pdo));
+    relationships_respond(200, ['ok' => true, 'can_sync' => $isAdmin, 'favorites' => relationships_sherweb_license_favorites($pdo, (int) $user['id'])]
+        + relationships_sherweb_catalog_list($pdo));
+}
+
+// Star / unstar a license for the signed-in rep (any signed-in user; their own list only).
+if ($action === 'favorite') {
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        relationships_respond(405, ['ok' => false, 'error' => 'POST required.']);
+    }
+    $body = relationships_read_json_body();
+    $sku = trim((string) ($body['sku'] ?? ''));
+    if ($sku === '' || strlen($sku) > 200) {
+        relationships_respond(400, ['ok' => false, 'error' => 'sku is required.']);
+    }
+    relationships_sherweb_license_favorite_set($pdo, (int) $user['id'], $sku, !empty($body['on']));
+    relationships_respond(200, ['ok' => true, 'favorites' => relationships_sherweb_license_favorites($pdo, (int) $user['id'])]);
 }
 
 if (!$isAdmin) {

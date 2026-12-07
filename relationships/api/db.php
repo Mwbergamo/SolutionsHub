@@ -1606,6 +1606,17 @@ function relationships_migrate(PDO $pdo): void
     // segment (added 2026-12-07 after the first live sync): Commercial | Non-profit | Education | Government,
     // read from the product name -- Microsoft prices the same product per segment.
     relationships_add_column_if_missing($pdo, 'sherweb_catalog_items', 'segment', "TEXT NOT NULL DEFAULT ''");
+    // Each rep's starred Provided Licenses (sherweb-catalog.php?action=favorite), pinned to the top of
+    // their list -- added 2026-12-07. Keyed by SKU, not a foreign key: a starred SKU Sherweb drops just
+    // stops showing, and comes back if Sherweb lists it again.
+    $pdo->exec(<<<'SQL'
+        CREATE TABLE IF NOT EXISTS sherweb_license_favorites (
+            user_id INTEGER NOT NULL REFERENCES crc_users(id) ON DELETE CASCADE,
+            sku TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            PRIMARY KEY (user_id, sku)
+        )
+    SQL);
     $pdo->exec(<<<'SQL'
         CREATE TABLE IF NOT EXISTS sherweb_customer_links (
             sherweb_id TEXT PRIMARY KEY,

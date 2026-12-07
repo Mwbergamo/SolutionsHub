@@ -344,3 +344,22 @@ function relationships_sherweb_catalog_list(PDO $pdo): array
         'configured' => relationships_sherweb_is_configured(),
     ];
 }
+
+/* ------------------------------------------------------------------ favorites (2026-12-07) */
+
+/** The rep's starred SKUs, oldest first (the order they starred them). */
+function relationships_sherweb_license_favorites(PDO $pdo, int $userId): array
+{
+    $stmt = $pdo->prepare('SELECT sku FROM sherweb_license_favorites WHERE user_id = :u ORDER BY rowid');
+    $stmt->execute([':u' => $userId]);
+    return array_map('strval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+}
+
+function relationships_sherweb_license_favorite_set(PDO $pdo, int $userId, string $sku, bool $on): void
+{
+    if ($on) {
+        $pdo->prepare('INSERT OR IGNORE INTO sherweb_license_favorites (user_id, sku) VALUES (:u, :s)')->execute([':u' => $userId, ':s' => $sku]);
+    } else {
+        $pdo->prepare('DELETE FROM sherweb_license_favorites WHERE user_id = :u AND sku = :s')->execute([':u' => $userId, ':s' => $sku]);
+    }
+}

@@ -127,5 +127,17 @@ $GLOBALS['reject_big_batches'] = false;
 $GLOBALS['relationships_sherweb_config_override']['microsoft_only'] = false;
 check('microsoft_only false keeps Acronis', relationships_sherweb_catalog_sync($pdo)['items'], 125);
 
+// ---------------------------------------------------------------- favorites, per rep
+$pdo->exec("INSERT INTO crc_users (id, name, email, password_hash) VALUES (901, 'Rep A', 'a@x.com', 'x'), (902, 'Rep B', 'b@x.com', 'x')");
+relationships_sherweb_license_favorite_set($pdo, 901, 'MS-EXO', true);
+relationships_sherweb_license_favorite_set($pdo, 901, 'BITTITAN-MIGRATION', true);
+relationships_sherweb_license_favorite_set($pdo, 901, 'MS-EXO', true); // twice is fine
+relationships_sherweb_license_favorite_set($pdo, 902, 'MS-BP-A', true);
+check('favorites: per rep, no duplicates', [count(relationships_sherweb_license_favorites($pdo, 901)), relationships_sherweb_license_favorites($pdo, 902)], [2, ['MS-BP-A']]);
+relationships_sherweb_license_favorite_set($pdo, 901, 'MS-EXO', false);
+check('favorites: unstar', relationships_sherweb_license_favorites($pdo, 901), ['BITTITAN-MIGRATION']);
+relationships_sherweb_catalog_sync($pdo);
+check('favorites survive a sync', relationships_sherweb_license_favorites($pdo, 902), ['MS-BP-A']);
+
 echo $fails ? "\n$fails FAILED\n" : "\nALL PASSED\n";
 exit($fails ? 1 : 0);

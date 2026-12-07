@@ -1401,6 +1401,8 @@ class Component extends DCLogic {
       // Provided Licenses (2026-12-07): Sherweb catalog load state, search/filter, and quantities.
       licenses: { status: 'idle', items: [], error: '', syncedAt: null, syncError: '', canSync: false, configured: true, syncing: false, syncMsg: '' },
       licenseQuery: '', licenseTerm: '', licenseSegment: 'Commercial', licenseQty: {}, licenseInfo: {},
+      // Starred licenses for this rep (sku -> star order), pinned to the top -- saved per rep on the server.
+      licenseFavs: {}, licenseFavOnly: false,
       categoryProducts: {},
       categoryDeviceCounts: {},
       categoryGroupMode: {},
@@ -2765,6 +2767,9 @@ class Component extends DCLogic {
           l.syncError = d.error || '';
           l.canSync = !!d.can_sync;
           l.configured = d.configured !== false;
+          var favMap = {};
+          (d.favorites || []).forEach(function (sku, i) { favMap[sku] = i + 1; });
+          self.setState({ licenseFavs: favMap });
         } else {
           l.status = 'error';
           l.error = d && d._status === 401 ? 'Sign in to see Sherweb licenses.' : ((d && d.error) || 'Could not load the Sherweb license list.');
@@ -2795,6 +2800,32 @@ class Component extends DCLogic {
   setLicenseQuery(val) { this.setState({ licenseQuery: val }); }
   setLicenseTerm(term) { this.setState({ licenseTerm: term }); }
   setLicenseSegment(seg) { this.setState({ licenseSegment: seg }); }
+  setLicenseFavOnly(on) { this.setState({ licenseFavOnly: !!on }); }
+
+  // Star / unstar a license for the signed-in rep. Updates the screen at once, then saves; puts it
+  // back if the save fails.
+  toggleLicenseFavorite(sku) {
+    var self = this;
+    var before = this.state.licenseFavs || {};
+    var next = Object.assign({}, before);
+    var on = !next[sku];
+    if (on) {
+      var max = 0;
+      Object.keys(next).forEach(function (k) { if (next[k] > max) max = next[k]; });
+      next[sku] = max + 1;
+    } else {
+      delete next[sku];
+    }
+    this.setState({ licenseFavs: next });
+    fetch('relationships/api/sherweb-catalog.php?action=favorite', {
+      method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sku: sku, on: on })
+    }).then(function (r) { return r.json(); }).then(function (d) {
+      if (!d || !d.ok) throw new Error('save failed');
+    }).catch(function () {
+      self.setState({ licenseFavs: before, licenses: Object.assign({}, self.state.licenses, { syncMsg: 'Couldn’t save that favorite — try again.' }) });
+    });
+  }
 
   setLicenseQty(item, qty) {
     qty = Math.max(0, Math.floor(Number(qty) || 0));
@@ -4050,15 +4081,26 @@ class Component extends DCLogic {
         return { label: g ? (g + ' pricing') : 'All pricing', onClick: function () { self.setLicenseSegment(g); }, chipStyle: chipStyleFor(g === licSegment) };
       });
       var words = licQuery ? licQuery.split(/\s+/) : [];
+      var licFavs = this.state.licenseFavs || {};
+      var favOnly = !!this.state.licenseFavOnly;
       var matches = allLic.filter(function (it) {
-        if (licTerm && it.term !== licTerm && !it.isExtra) return false;
-        if (licSegment && (it.segment || 'Commercial') !== licSegment && !it.isExtra) return false;
+        var isFav = !!licFavs[it.sku];
+        if (favOnly && !isFav) return false;
+        // Favorites stay pinned whatever term/pricing chip is picked; the search box still narrows them.
+        if (!isFav && licTerm && it.term !== licTerm && !it.isExtra) return false;
+        if (!isFav && licSegment && (it.segment || 'Commercial') !== licSegment && !it.isExtra) return false;
         if (!words.length) return true;
         var hay = (it.name + ' ' + it.sku + ' ' + (it.term || '') + ' ' + (it.category || '') + ' ' + (it.description || '')).toLowerCase();
         return words.every(function (w) { return hay.indexOf(w) !== -1; });
       });
-      // Matching licenses that are already on the quote sort to the top.
-      matches.sort(function (a, b) { return ((licQty[b.sku] || 0) > 0) - ((licQty[a.sku] || 0) > 0); });
+      // Favorites first (in the order they were starred), then licenses already on the quote, then the rest.
+      matches.sort(function (a, b) {
+        var fa = licFavs[a.sku] || 0, fb = licFavs[b.sku] || 0;
+        if (!!fa !== !!fb) return fa ? -1 : 1;
+        if (fa && fb) return fa - fb;
+        return ((licQty[b.sku] || 0) > 0) - ((licQty[a.sku] || 0) > 0);
+      });
+      var favCount = allLic.filter(function (it) { return !!licFavs[it.sku]; }).length;
       var LIC_LIMIT = 60;
       var shown = matches.slice(0, LIC_LIMIT);
       var cycleText = LICENSE_CYCLE_TEXT;
@@ -4080,6 +4122,11 @@ class Component extends DCLogic {
           costText: it.cost != null ? ('Our cost ' + money(it.cost) + (yrs === 0 ? '/mo' : (yrs === 1 ? '/yr' : (yrs ? ' per ' + yrs + ' years' : '')))) : '',
           qty: qty,
           qtyText: String(qty),
+          isFav: !!licFavs[it.sku],
+          favLabel: licFavs[it.sku] ? 'Remove ' + it.name + ' from favorites' : 'Add ' + it.name + ' to favorites',
+          onToggleFav: function () { self.toggleLicenseFavorite(it.sku); },
+          favBtnStyle: 'flex:0 0 auto;width:30px;height:30px;border-radius:999px;border:none;background:transparent;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:19px;line-height:1;color:' + (licFavs[it.sku] ? '#E0A100' : '#B6BECD') + ';',
+          favGlyph: licFavs[it.sku] ? '★' : '☆',
           inc: function () { self.setLicenseQty(it, qty + 1); },
           dec: function () { self.setLicenseQty(it, qty - 1); },
           onQtyInput: function (e) { self.setLicenseQty(it, e.target.value); },
@@ -4099,6 +4146,10 @@ class Component extends DCLogic {
         hasTermChips: termChips.length > 2,
         segChips: segChips,
         hasSegChips: segChips.length > 2,
+        favChipLabel: '★ Favorites' + (favCount ? ' (' + favCount + ')' : ''),
+        favChipStyle: chipStyleFor(favOnly),
+        onToggleFavOnly: function () { self.setLicenseFavOnly(!favOnly); },
+        noFavsYet: favOnly && !favCount,
         isLoading: lic.status === 'loading' || lic.status === 'idle',
         hasError: lic.status === 'error',
         errorText: lic.error || '',
@@ -4115,7 +4166,7 @@ class Component extends DCLogic {
         syncMsg: lic.syncMsg || '',
         rows: licRows,
         hasRows: licRows.length > 0,
-        noRows: lic.status === 'ready' && !licRows.length,
+        noRows: lic.status === 'ready' && !licRows.length && !(favOnly && !favCount),
         moreText: matches.length > LIC_LIMIT ? ('Showing ' + LIC_LIMIT + ' of ' + matches.length + ' — keep typing to narrow the list.') : '',
         hasMore: matches.length > LIC_LIMIT,
         hasChosen: licT.lines.length > 0,
