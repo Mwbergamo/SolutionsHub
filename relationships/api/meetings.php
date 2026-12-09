@@ -182,6 +182,7 @@ $action = $_GET['action'] ?? '';
 function relationships_cross_customer_task_row(array $r): array
 {
     return [
+        'source' => 'meeting',
         'id' => (int) $r['id'],
         'description' => $r['description'],
         'assigned_to_name' => $r['assigned_to_name'],
@@ -189,6 +190,29 @@ function relationships_cross_customer_task_row(array $r): array
         'customer_name' => $r['customer_name'],
         'meeting_id' => (int) $r['meeting_id'],
         'meeting_subject' => $r['meeting_subject'],
+        'created_at' => $r['created_at'],
+        'due_date' => $r['due_date'] ?? null,
+        'completed_at' => $r['completed_at'],
+        'completed_by_name' => $r['completed_by_name'],
+    ];
+}
+
+/**
+ * Same row shape as relationships_cross_customer_task_row(), for a
+ * customer-card to-do (general_todos). meeting_id/meeting_subject are null
+ * -- the front end uses 'source' to pick the right open/check-off action.
+ */
+function relationships_cross_customer_general_todo_row(array $r): array
+{
+    return [
+        'source' => 'general',
+        'id' => (int) $r['id'],
+        'description' => $r['description'],
+        'assigned_to_name' => $r['assigned_to_name'],
+        'customer_id' => (int) $r['customer_id'],
+        'customer_name' => $r['customer_name'],
+        'meeting_id' => null,
+        'meeting_subject' => null,
         'created_at' => $r['created_at'],
         'due_date' => $r['due_date'] ?? null,
         'completed_at' => $r['completed_at'],
@@ -641,6 +665,31 @@ if ($action === 'rep_todos') {
     $openStmt->execute([':name' => $repName] + $territoryFilter['params']);
     $openTasks = array_map('relationships_cross_customer_task_row', $openStmt->fetchAll(PDO::FETCH_ASSOC));
 
+    // Customer-card to-dos (general_todos) too -- added 2026-12-09 per
+    // Michael: reps were seeing to-dos in the Overdue list and Today's
+    // Must-Dos counts (both of which already merge general_todos +
+    // meeting_tasks) that never showed up here, because this list only read
+    // meeting_tasks. Removed to-dos are excluded, same as everywhere else.
+    $openGeneralStmt = $pdo->prepare(
+        "SELECT t.id, t.description, t.assigned_to_name, t.customer_id, c.name AS customer_name,
+                t.created_at, t.due_date, t.completed_at, t.completed_by_name
+         FROM general_todos t
+         JOIN customers c ON c.id = t.customer_id
+         WHERE t.assigned_to_name = :name AND t.completed_at IS NULL AND t.removed_at IS NULL {$territoryFilter['sql']}"
+    );
+    $openGeneralStmt->execute([':name' => $repName] + $territoryFilter['params']);
+    $openTasks = array_merge(
+        $openTasks,
+        array_map('relationships_cross_customer_general_todo_row', $openGeneralStmt->fetchAll(PDO::FETCH_ASSOC))
+    );
+    // Re-sort the merged list the same way each query orders itself: due
+    // date first (undated last), then oldest-created.
+    usort($openTasks, static fn (array $a, array $b): int =>
+        ($a['due_date'] === null ? 1 : 0) <=> ($b['due_date'] === null ? 1 : 0)
+            ?: strcmp((string) $a['due_date'], (string) $b['due_date'])
+            ?: strcmp((string) $a['created_at'], (string) $b['created_at'])
+    );
+
     // The 10 most recently completed -- per Michael (AskUserQuestion,
     // 2026-09-16): "show the last 10 finished to-do's only before they
     // start disappearing," so the calendar/list don't accumulate every
@@ -657,6 +706,24 @@ if ($action === 'rep_todos') {
     );
     $doneStmt->execute([':name' => $repName] + $territoryFilter['params']);
     $recentCompleted = array_map('relationships_cross_customer_task_row', $doneStmt->fetchAll(PDO::FETCH_ASSOC));
+
+    // Same last-10 cap, across both sources combined.
+    $doneGeneralStmt = $pdo->prepare(
+        "SELECT t.id, t.description, t.assigned_to_name, t.customer_id, c.name AS customer_name,
+                t.created_at, t.due_date, t.completed_at, t.completed_by_name
+         FROM general_todos t
+         JOIN customers c ON c.id = t.customer_id
+         WHERE t.assigned_to_name = :name AND t.completed_at IS NOT NULL AND t.removed_at IS NULL {$territoryFilter['sql']}
+         ORDER BY t.completed_at DESC
+         LIMIT 10"
+    );
+    $doneGeneralStmt->execute([':name' => $repName] + $territoryFilter['params']);
+    $recentCompleted = array_merge(
+        $recentCompleted,
+        array_map('relationships_cross_customer_general_todo_row', $doneGeneralStmt->fetchAll(PDO::FETCH_ASSOC))
+    );
+    usort($recentCompleted, static fn (array $a, array $b): int => strcmp((string) $b['completed_at'], (string) $a['completed_at']));
+    $recentCompleted = array_slice($recentCompleted, 0, 10);
 
     // This rep's claimed-but-not-reviewed risk scans -- added 2026-09-24,
     // see the docblock above. Matched by assigned_to_name, same territory

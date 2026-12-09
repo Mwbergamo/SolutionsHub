@@ -2183,18 +2183,26 @@
   }
 
   function toggleGeneralTodoDone(todoId, completed, customerId) {
+    // Checked off from a rep's own To-Dos screen (added 2026-12-09): reload
+    // that list instead of the customer's To-Do card -- loadTodoList()
+    // would flip state.todoView to 'list' for a customer that isn't open.
+    var fromRepTodos = state.view === 'rep-todos' && !!state.repTodosName;
+    function afterToggle(errorText) {
+      state.todoTogglingId = null;
+      if (fromRepTodos) {
+        loadRepTodos(state.repTodosName); // clears repTodosError, so set it after
+        if (errorText) { state.repTodosError = errorText; render(); }
+      } else {
+        if (errorText) state.todoListError = errorText;
+        refreshTodoViews(customerId);
+      }
+    }
     state.todoTogglingId = todoId;
     render();
     apiPost('api/meetings.php?action=set_general_todo_done', { todo_id: todoId, completed: completed }).then(function (r) {
-      state.todoTogglingId = null;
-      if (!r.data || !r.data.ok) {
-        state.todoListError = (r.data && r.data.error) || 'Could not update the to-do.';
-      }
-      refreshTodoViews(customerId);
+      afterToggle(r.data && r.data.ok ? null : ((r.data && r.data.error) || 'Could not update the to-do.'));
     }).catch(function () {
-      state.todoTogglingId = null;
-      state.todoListError = 'Could not update the to-do — check your connection and try again.';
-      refreshTodoViews(customerId);
+      afterToggle('Could not update the to-do — check your connection and try again.');
     });
   }
 
@@ -8755,7 +8763,7 @@
     var html = '<div class="view-header">' +
       '<button class="back-link" type="button" data-action="rep-todos-back">← Back to Dashboard</button>' +
       '<div class="view-title">' + escapeHtml(name) + '’s To-Dos</div>' +
-      '<div class="view-sub">Every open to-do assigned to ' + escapeHtml(name) + ', with the ones scheduled shown on the calendar too. Check one off here, or click it to open that customer.</div>' +
+      '<div class="view-sub">Every open to-do assigned to ' + escapeHtml(name) + ' — from meetings and from customer To-Do Lists — with the ones scheduled shown on the calendar too. Check one off here, or click it to open that customer.</div>' +
     '</div>';
 
     if (state.repTodosError) {
@@ -8852,24 +8860,40 @@
   // itself first) toggles completion in place instead of navigating to
   // the customer; clicking anywhere else in the row still opens the
   // customer's task the way it always has.
+  //
+  // Customer-card to-dos (source 'general', added 2026-12-09) share this
+  // markup but use the general-todo open/check-off actions and have no
+  // meeting subject to show.
   function repTodoItemHtml(t) {
     var isDone = !!t.completed_at;
-    var toggling = state.taskTogglingId === t.id;
+    var isGeneral = t.source === 'general';
+    var toggling = isGeneral ? (state.todoTogglingId === t.id) : (state.taskTogglingId === t.id);
     var dueBadge = t.due_date
       ? ' <span class="rep-todo-item-due">Due ' + escapeHtml(fmtOutgrowDate(t.due_date)) + '</span>'
       : '';
     var createdMeta = t.created_at ? ' · created ' + escapeHtml(fmtTimestamp(t.created_at)) : '';
-    return '<div class="global-todo-item' + (isDone ? ' done' : '') + '" data-action="open-customer-task" data-customer="' + t.customer_id + '" data-meeting="' + t.meeting_id + '" data-task="' + t.id + '">' +
+    var subjectMeta = isGeneral ? '' : ' · “' + escapeHtml(t.meeting_subject) + '”';
+    return '<div class="global-todo-item' + (isDone ? ' done' : '') + '" ' + repTodoOpenAttrs(t) + '>' +
       '<input type="checkbox" class="rep-todo-item-check" ' + (isDone ? 'checked' : '') + (toggling ? ' disabled' : '') +
-        ' data-action="task-toggle-done" data-task="' + t.id + '" data-completed="' + (isDone ? '1' : '0') + '" aria-label="Mark to-do complete">' +
+        ' data-action="' + (isGeneral ? 'todo-toggle-done' : 'task-toggle-done') + '" data-task="' + t.id + '" data-customer="' + t.customer_id + '" data-completed="' + (isDone ? '1' : '0') + '" aria-label="Mark to-do complete">' +
       '<div class="global-todo-item-main">' +
         '<div class="global-todo-item-desc">' + escapeHtml(t.description) + dueBadge + '</div>' +
-        '<div class="global-todo-item-meta">' + escapeHtml(t.customer_name) + ' · “' + escapeHtml(t.meeting_subject) + '”' + createdMeta + '</div>' +
+        '<div class="global-todo-item-meta">' + escapeHtml(t.customer_name) + subjectMeta + createdMeta + '</div>' +
       '</div>' +
       (isDone
         ? '<div class="global-todo-item-done-meta">✓ ' + escapeHtml(t.completed_by_name) + ' — ' + escapeHtml(fmtTimestamp(t.completed_at)) + '</div>'
         : '<div class="global-todo-item-go">Open →</div>') +
     '</div>';
+  }
+
+  // Click-to-open attributes for a rep-todos row or calendar entry: a
+  // meeting to-do opens that customer at the meeting task; a customer-card
+  // to-do opens that customer's To-Do List.
+  function repTodoOpenAttrs(t) {
+    if (t.source === 'general') {
+      return 'data-action="open-customer-todo" data-customer="' + t.customer_id + '"';
+    }
+    return 'data-action="open-customer-task" data-customer="' + t.customer_id + '" data-meeting="' + t.meeting_id + '" data-task="' + t.id + '"';
   }
 
   // Renders a standard month grid (Sun-Sat) for state.repTodosCalYear /
@@ -8918,7 +8942,7 @@
         '<div class="rep-todos-cal-cell-date">' + day + '</div>';
       dayTasks.forEach(function (t) {
         var isDone = !!t.completed_at;
-        html += '<div class="rep-todos-cal-task' + (isDone ? ' done' : '') + '" data-action="open-customer-task" data-customer="' + t.customer_id + '" data-meeting="' + t.meeting_id + '" data-task="' + t.id + '" title="' + escapeHtml(t.customer_name + ': ' + t.description) + '">' +
+        html += '<div class="rep-todos-cal-task' + (isDone ? ' done' : '') + '" ' + repTodoOpenAttrs(t) + ' title="' + escapeHtml(t.customer_name + ': ' + t.description) + '">' +
           escapeHtml(t.description) +
         '</div>';
       });
