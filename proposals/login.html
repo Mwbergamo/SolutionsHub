@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign In — Proposal Creator — CodeBlue Technology</title>
+<link rel="icon" type="image/png" href="../assets/favicon.png">
+<link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
+<!-- Sign-in is the shared Microsoft 365 login at /login.php (see auth/session.php);
+     this page only forwards there and comes back to /proposals/ afterward. -->
+<meta http-equiv="refresh" content="0; url=/login.php?return_to=%2Fproposals%2Findex.html">
+<link rel="stylesheet" href="/assets/codeblue-theme.css?v=1">
+<style>
+  body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; background:#FFFFFF; font-family:sans-serif; color:#5A6275; }
+</style>
+</head>
+<body>
+  <div>Redirecting to Microsoft sign-in…</div>
+  <script>
+    (function () {
+      window.location.replace('/login.php?return_to=' + encodeURIComponent('/proposals/index.html' + window.location.search));
+    })();
+  </script>
+</body>
+</html>

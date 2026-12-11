@@ -60,6 +60,26 @@
           notes: ['History keeps the filename, company and contact as they were at send time, so it still reads correctly even if that document is later renamed or deleted.'],
           added: '2026-11-12', updated: '2026-11-12', kw: ['history', 'sent', 'log', 'tracking'] }
       ]
+    },
+    {
+      id: 'proposals', title: 'Proposal Creator',
+      intro: 'Turn a ConnectWise Sell quote and whatever context you have into a branded customer proposal, written by Clyde, with a value statement for every product, product pictures and a program explanation.',
+      articles: [
+        { id: 'proposal-creator', title: 'Create a proposal',
+          def: 'Pick Custom Solution or PeopleFirst Solution, give Clyde your sources (Sell quote export, spreadsheets, PDFs, Word documents, pasted notes, web links), tell it what you want, and it writes the proposal in CodeBlue\u2019s branding.',
+          where: 'Proposal Creator in the left-hand menu.', link: { href: '../proposals/', label: 'Open Proposal Creator' },
+          why: 'Quotes out of ConnectWise Sell are part numbers and prices. Customers buy outcomes: this explains what each item does for them and what the program includes, in a polished, on-brand document.',
+          steps: ['Click New proposal, choose Custom Solution or PeopleFirst Solution and enter the customer.', 'Drop in your Sell quote export (Excel or PDF) and any spec sheets, notes or emails. Paste text or add product web links too.', 'Optionally add a note on a source, e.g. \u201cthis is the Sell quote, use these prices.\u201d', 'Under Direction & style, tell Clyde who it\u2019s for and what matters, then pick tone, length, pricing display and sections.', 'Click Write proposal. It takes about a minute; you can keep working or leave and come back.'],
+          notes: ['Clyde copies part numbers, quantities and prices from your sources exactly and never estimates. Anything it can\u2019t find shows as Price needed and is listed in Clyde\u2019s notes.', 'Cost and margin columns in a Sell export are never used or shown.', 'Clyde only says what CodeBlue\u2019s approved company facts and PeopleFirst program copy allow, so it won\u2019t invent certifications, guarantees or response times.', 'Accepted files: PDF, .docx, .xlsx, .pptx, .csv, .txt and pictures, up to 25 MB each. Save older .doc/.xls files as .docx/.xlsx first.', 'Some websites block automated reading. If a link adds little, save the page as a PDF and upload it.'],
+          added: '2026-12-11', updated: '2026-12-11', kw: ['proposal', 'quote', 'sell', 'connectwise sell', 'cpq', 'peoplefirst', 'custom solution', 'value statement', 'ai', 'clyde'] },
+        { id: 'proposal-edit', title: 'Edit, revise and export a proposal',
+          def: 'Click any text in the proposal to change it, ask Clyde for a revision in plain words, step back to an earlier version, and export to PDF, Word or a web page.',
+          where: 'Proposal Creator, an open proposal.', link: { href: '../proposals/', label: 'Open Proposal Creator' },
+          why: 'You stay in control of every word and number before it goes to the customer.',
+          steps: ['Click text in the preview to edit it; changes save automatically.', 'Click a quantity or price to change it; totals update.', 'Hover a product to change its picture or remove it.', 'Type a request in Ask Clyde for a change (e.g. \u201cadd a training phase\u201d) and click Revise.', 'Use Versions to go back to an earlier version.', 'Click Export PDF (or Word / Web page). For PDF, choose Save as PDF in the print window.'],
+          notes: ['Switching between Custom Solution and PeopleFirst Solution changes the look right away; click Rewrite from scratch if you also want the wording rewritten for it.', 'Revise keeps your hand edits and prices unless you ask Clyde to change them. Rewrite from scratch replaces them (the old version stays under Versions).', 'Clyde\u2019s notes (yellow box) are for you only and never appear in the proposal.', 'The Word export opens in Word as a normal document; use Save As in Word to make it a .docx.', 'Proposals are shared: every signed-in rep can open and edit them. Use Mine to see only yours.'],
+          added: '2026-12-11', updated: '2026-12-11', kw: ['edit', 'revise', 'refine', 'versions', 'export', 'pdf', 'word', 'html', 'print'] }
+      ]
     }
   );
 })();

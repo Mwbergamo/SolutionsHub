@@ -43,6 +43,7 @@
     dollar: '<line x1="12" y1="3" x2="12" y2="21"></line><path d="M16.5 7.5c0-1.7-2-3-4.5-3s-4.5 1.3-4.5 3 2 2.7 4.5 3 4.5 1.3 4.5 3-2 3-4.5 3-4.5-1.3-4.5-3"></path>',
     invoice: '<rect x="3" y="6" width="18" height="12" rx="2"></rect><circle cx="12" cy="12" r="2.5"></circle>',
     cart: '<circle cx="9" cy="20" r="1.4"></circle><circle cx="18" cy="20" r="1.4"></circle><path d="M2 3h2.5l2.6 12.6a2 2 0 0 0 2 1.6h8.2a2 2 0 0 0 2-1.6L21 7H6"></path>',
+    proposal: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"></path><path d="M14 3v6h6"></path><path d="M12 12.5l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z"></path>',
     help: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5z"></path><path d="M4 21.5V5.5"></path><path d="M9 8h7"></path>',
     chevron: '<path d="M15 6l-6 6 6 6"></path>',
     menu: '<path d="M4 7h16M4 12h16M4 17h16"></path>'
@@ -54,6 +55,7 @@
     { label: 'Workspace', items: [
       { id: 'home', label: 'Home', href: '/index.html', icon: 'home' },
       { id: 'solutions', label: 'Solutions Creator', href: '/index.html?view=solutions', icon: 'grid' },
+      { id: 'proposals', label: 'Proposal Creator', href: '/proposals/', icon: 'proposal' },
       { id: 'relationships', label: 'Relationships', href: '/relationships/', icon: 'people' },
       { id: 'prospecting', label: 'Prospecting', href: '/relationships/index.html?view=prospecting&section=sales', icon: 'target' },
       { id: 'crosssell', label: 'Cross-Sell Report', href: '/relationships/index.html?view=report&section=sales', icon: 'chart' },
@@ -84,7 +86,7 @@
       return 'relationships';
     }
     var map = [
-      ['/marketing/', 'marketing'], ['/ratesheet/', 'ratesheet'], ['/call-experience', 'callexp'],
+      ['/marketing/', 'marketing'], ['/proposals/', 'proposals'], ['/ratesheet/', 'ratesheet'], ['/call-experience', 'callexp'],
       ['/register/', 'register'], ['/retail/', 'register'], ['/client-finance/', 'clientfinance'],
       ['/commissions/', 'commissions'], ['/collections/', 'collections'], ['/help/', 'help'],
       ['/projects/', 'projects'], ['/sales/', 'crosssell']

@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Proposal — CodeBlue Technology</title>
+<link rel="icon" type="image/png" href="../assets/favicon.png">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="proposal-doc.css?v=1">
+<style id="page-size">@page { size: letter; margin: 0.55in 0 0.6in; } @page :first { margin: 0; }</style>
+<style>
+  html, body { margin: 0; background: #EEF0F5; font-family: 'Inter', sans-serif; }
+  .pp-bar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 12px 24px; background: #1F2A44; color: #fff; font-size: 13px; }
+  .pp-bar b { font-family: 'Plus Jakarta Sans', sans-serif; font-size: 14px; }
+  .pp-bar span { opacity: .8; }
+  .pp-bar button { margin-left: auto; background: #9DC22C; color: #1A2238; border: 0; border-radius: 999px; padding: 9px 18px; font-weight: 700; font-size: 13px; cursor: pointer; font-family: inherit; }
+  .pp-wrap { padding: 28px 16px 60px; }
+  .pp-wrap .pdoc { box-shadow: 0 2px 24px rgba(31, 42, 68, .12); }
+  .pp-msg { max-width: 560px; margin: 80px auto; text-align: center; color: #5A6275; }
+  @media print {
+    html, body { background: #fff; }
+    .pp-bar { display: none; }
+    .pp-wrap { padding: 0; }
+    .pp-wrap .pdoc { box-shadow: none; }
+  }
+</style>
+</head>
+<body data-cb-shell="off">
+<div class="pp-bar"><b>Print or save as PDF</b><span>In the print window, set Destination to <b>Save as PDF</b> and leave Headers and footers off.</span><button type="button" id="pp-print">Print / Save as PDF</button></div>
+<div class="pp-wrap" id="pp-root"><div class="pp-msg">Loading proposal…</div></div>
+<script src="brand.js?v=1"></script>
+<script src="proposal-render.js?v=1"></script>
+<script>
+(function () {
+  'use strict';
+  var q = new URLSearchParams(location.search);
+  var id = parseInt(q.get('id') || '0', 10);
+  var root = document.getElementById('pp-root');
+  document.getElementById('pp-print').addEventListener('click', function () { window.print(); });
+
+  fetch('api/proposals.php?action=get&id=' + id, { credentials: 'same-origin' }).then(function (r) {
+    if (r.status === 401) { location.href = 'login.html'; throw new Error('Not signed in'); }
+    return r.json();
+  }).then(function (d) {
+    if (!d || !d.ok) throw new Error((d && d.error) || 'Could not load the proposal.');
+    var p = d.proposal;
+    if (!p.content) throw new Error('This proposal hasn’t been written yet.');
+    var imgs = {};
+    (d.images || []).forEach(function (i) { imgs[i.id] = i.url; });
+    var size = p.prefs.page_size === 'a4' ? 'A4' : 'letter';
+    document.getElementById('page-size').textContent = '@page { size: ' + size + '; margin: 0.55in 0 0.6in; } @page :first { margin: 0; }';
+    var cust = (p.customer_name || p.content.title || 'Proposal').replace(/[^A-Za-z0-9 ._-]+/g, '').trim();
+    document.title = 'CodeBlue Proposal - ' + cust + ' - ' + (p.prefs.proposal_date || new Date().toISOString().slice(0, 10));
+    root.innerHTML = ProposalDoc.html({
+      content: p.content, type: p.type, prefs: p.prefs, customer_name: p.customer_name, contact_name: p.contact_name,
+      contact_title: p.contact_title, sell_quote_number: p.sell_quote_number,
+      rep: { name: p.created_by_name, email: p.created_by_email },
+      imageUrl: function (iid) { return imgs[iid] || null; }, editable: false
+    });
+    if (size === 'A4') root.querySelector('.pdoc').style.setProperty('--pd-page-w', '8.27in');
+    if (q.get('print') === '1') {
+      var imgsEls = Array.prototype.slice.call(root.querySelectorAll('img'));
+      Promise.all(imgsEls.map(function (im) { return im.complete ? null : new Promise(function (res) { im.onload = im.onerror = res; }); }))
+        .then(function () { return document.fonts && document.fonts.ready; })
+        .then(function () { setTimeout(function () { window.print(); }, 250); });
+    }
+  }).catch(function (e) {
+    root.innerHTML = '<div class="pp-msg">' + ProposalDoc.esc(e.message) + '</div>';
+  });
+})();
+</script>
+</body>
+</html>

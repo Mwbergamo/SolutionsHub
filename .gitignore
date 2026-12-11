@@ -103,3 +103,17 @@ Thumbs.db
 # sherweb-config.php on the server.
 /relationships/api/sherweb-config.php
 /relationships/data/sherweb-*.json
+
+# Proposal Creator's runtime SQLite database, uploaded source files and
+# product pictures -- created on first request by proposals/api/db.php.
+# Never commit them: they're live customer quote data, not source, and a
+# `git pull` deploy must never overwrite or wipe them.
+/proposals/data/*.sqlite
+/proposals/data/*.sqlite-wal
+/proposals/data/*.sqlite-shm
+/proposals/data/sources/
+/proposals/data/images/
+
+# Optional Proposal Creator-only Anthropic key (otherwise it uses
+# relationships/api/anthropic-config.php).
+/proposals/api/anthropic-config.php
