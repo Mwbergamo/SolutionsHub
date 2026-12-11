@@ -136,7 +136,7 @@
         (meta.viewingRev
           ? '<div class="ss-banner rev">You\'re looking at an earlier version of <b>' + esc(meta.name) + '</b>, saved ' + esc(fmtWhen(meta.viewingRev.saved_at)) + (meta.viewingRev.saved_by_name ? ' by ' + esc(meta.viewingRev.saved_by_name) : '') + '. “Restore this version” makes it the current one (the version it replaces is kept in the history). <button type="button" class="ss-link" data-ss="back-to-current">Back to the current version</button></div>'
           : '') +
-        '<div class="ss-banner">Editing saved solution <b>' + esc(meta.name) + '</b> for <b>' + esc(meta.customerName) + '</b>. “Update” replaces the saved copy on the customer\'s dashboard; the earlier copy is kept in Version history.' +
+        '<div class="ss-banner">Editing saved solution <b>' + esc(meta.name) + '</b> for <b>' + esc(meta.customerName) + '</b>. Click <b>Edit</b> on any item below to change its configuration. “Update” replaces the saved copy on the customer\'s dashboard; the earlier copy is kept in Version history.' +
         (meta.cwLinks.length ? '<br>Linked in ConnectWise: ' + meta.cwLinks.map(function (l) { return '<b>' + esc(l.project_name || ('Project #' + l.project_id)) + '</b>' + (l.status === 'failed' ? ' (note failed)' : ''); }).join(', ') : '') + '</div>';
     } else {
       h += '<button type="button" class="ss-btn" data-ss="save-new"' + (info.count ? '' : ' disabled') + ' title="' + (info.count ? 'Save this solution to a customer\'s dashboard' : 'Add something to the solution first') + '">Save to customer</button>';
@@ -734,5 +734,5 @@
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 
-  window.SolutionSave = { openSaved: openSaved };
+  window.SolutionSave = { openSaved: openSaved, current: function () { return meta.id ? { id: meta.id, name: meta.name } : null; } };
 })();

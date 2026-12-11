@@ -13,7 +13,7 @@ document.documentElement.setAttribute('data-theme', 'light');
 <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/assets/codeblue-theme.css?v=1">
-<link rel="stylesheet" href="styles.css?v=cb1">
+<link rel="stylesheet" href="styles.css?v=cb2">
 <script src="/assets/codeblue-shell.js?v=1" defer></script>
 </head>
 <body>
@@ -1525,11 +1525,15 @@ document.documentElement.setAttribute('data-theme', 'light');
                 <sc-for list="{{grp.items}}" as="it" hint-placeholder-count="2">
                   <div style="background:var(--cbt-card-bg);border-radius:12px;padding:13px 16px;margin-bottom:7px;">
                     <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
-                      <div>
+                      <div style="cursor:pointer;flex:1;min-width:0;" data-on-click="{{it.onEdit}}" title="Edit this item's configuration">
                         <div style="font-weight:700;font-size:14px;color:var(--cbt-text-on-light-primary);">{{it.serviceName}}</div>
                         <div style="font-size:12.5px;color:var(--cbt-text-on-dark-faint);margin-top:2px;">{{it.optionLabel}}</div>
                       </div>
-                      <button data-on-click="{{it.onRemove}}" style="background:none;border:none;color:var(--cbt-text-on-dark-muted);font-size:12.5px;font-weight:600;cursor:pointer;padding:6px 8px;flex:0 0 auto;">Remove</button>
+                      <div style="display:flex;align-items:center;gap:2px;flex:0 0 auto;">
+                        <!-- Edit (2026-12-11): opens this item's own configuration screen -- see editSelection() in app.js -->
+                        <button data-on-click="{{it.onEdit}}" style="background:none;border:none;color:#2F5BB8;font-size:12.5px;font-weight:700;cursor:pointer;padding:6px 8px;">Edit</button>
+                        <button data-on-click="{{it.onRemove}}" style="background:none;border:none;color:var(--cbt-text-on-dark-muted);font-size:12.5px;font-weight:600;cursor:pointer;padding:6px 8px;">Remove</button>
+                      </div>
                     </div>
                     <!-- Computer Configuration visual card -- same layout as
                          the live Computers screen (see its docblock), built
@@ -2095,6 +2099,18 @@ document.documentElement.setAttribute('data-theme', 'light');
     </div>
   </sc-if>
 
+  <!-- Editing bar (2026-12-11): shown while a rep edits one Solution Summary item on its own
+       configuration screen (Edit on the Summary). Fixed to the viewport like the Project Mode tray. -->
+  <sc-if value="{{summaryEditBar.show}}" hint-placeholder-val="{{false}}">
+    <div class="{{summaryEditBar.barClass}}" role="status">
+      <div class="se-bar-text">
+        <div class="se-bar-title">{{summaryEditBar.title}}</div>
+        <div class="se-bar-sub">{{summaryEditBar.text}}</div>
+      </div>
+      <button type="button" class="se-bar-btn" data-on-click="{{summaryEditBar.onBack}}">{{summaryEditBar.backLabel}}</button>
+    </div>
+  </sc-if>
+
   <!-- Project Mode tray (2026-09-23) -- see claude/solutions-creator-project-mode.md.
        Same reasoning as the PeopleFirst panel used to be (it's now anchored
        in-flow next to the Size-the-Network block instead -- see .pf-panel
@@ -2145,9 +2161,9 @@ document.documentElement.setAttribute('data-theme', 'light');
 </script>
 
 <script src="assets/clyde/clyde-season.js?v=1"></script>
-<script src="app.js?v=cb4"></script>
+<script src="app.js?v=cb5"></script>
 <script src="camera-plan.js?v=3"></script>
-<script src="solution-save.js?v=6"></script>
+<script src="solution-save.js?v=7"></script>
 <script src="runtime.js?v=62c06d5"></script>
 <script src="home-dashboard.js?v=1"></script>
 <script>

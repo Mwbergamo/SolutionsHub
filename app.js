@@ -1381,6 +1381,9 @@ class Component extends DCLogic {
       // the floating project tray; projectTrayOpen tracks whether that
       // tray's expanded list is open.
       projectMode: false, projectTrayOpen: false, projectStars: {},
+      // Edit from the Solution Summary (2026-12-11): { key, serviceName, startEntry } while a rep is
+      // changing one Summary item on its own configuration screen; null otherwise. See editSelection().
+      summaryEdit: null,
       view: (typeof location !== 'undefined' && /(?:^|[?&])view=solutions(?:&|$)/.test(location.search)) ? 'solutions-creator' : 'overview', pillarId: null, serviceId: null, categoryId: null, selections: {}, returnView: 'overview', returnPillarId: null,
       searchQuery: '', voiceListening: false,
       managedIT: {
@@ -1715,6 +1718,23 @@ class Component extends DCLogic {
     else { this.openService(entry.pillarId, serviceId); }
   }
 
+  // Edit a Summary item (2026-12-11, per Michael: reopening a saved solution only showed the Summary,
+  // with no way back into an item's configuration). Opens the item's own screen via focusProjectItem()
+  // and shows the editing bar (index.html, .se-bar) until the rep goes back to the Summary. The bar
+  // knows the change was applied when selections[key] is no longer the exact object it started from --
+  // every Add/Update in Solution writes a fresh object for its key.
+  editSelection(key) {
+    var entry = this.state.selections[key];
+    if (!entry) return;
+    this.setState({ summaryEdit: { key: key, serviceName: entry.serviceName || 'this item', startEntry: entry } });
+    this.focusProjectItem(key);
+  }
+
+  finishSummaryEdit() {
+    this.setState({ summaryEdit: null, view: 'summary', returnView: 'overview', returnPillarId: null });
+    if (typeof window !== 'undefined') window.scrollTo(0, 0);
+  }
+
   incCategoryProduct(categoryId, productId, delta) {
     var all = Object.assign({}, this.state.categoryProducts);
     var byCategory = Object.assign({}, all[categoryId] || {});
@@ -1798,7 +1818,11 @@ class Component extends DCLogic {
     };
     this.setState({ selections: sel });
   }
-  openSummary() { if (this.state.view === 'summary') return; this.setState({ returnView: this.state.view, returnPillarId: this.state.pillarId, view: 'summary' }); }
+  openSummary() {
+    if (this.state.summaryEdit) { this.finishSummaryEdit(); return; }
+    if (this.state.view === 'summary') return;
+    this.setState({ returnView: this.state.view, returnPillarId: this.state.pillarId, view: 'summary' });
+  }
   closeSummary() { this.setState({ view: this.state.returnView || 'overview', pillarId: this.state.returnPillarId }); }
 
   openCheckout() { this.setState({ view: 'checkout' }); }
@@ -2507,7 +2531,7 @@ class Component extends DCLogic {
     this.setState({ selections: sel });
   }
 
-  resetAll() { this.setState({ selections: {} }); }
+  resetAll() { this.setState({ selections: {}, summaryEdit: null }); }
 
   countForPillar(pillarId) {
     var n = 0;
@@ -3146,7 +3170,8 @@ class Component extends DCLogic {
       categoryProducts: pick('categoryProducts'), categoryDeviceCounts: pick('categoryDeviceCounts'), categoryGroupMode: pick('categoryGroupMode'),
       managedIT: pick('managedIT'), vcio: pick('vcio'), scopeHourlyRate: pick('scopeHourlyRate'), checkout: pick('checkout'),
       projectStars: pick('projectStars'), licenseQty: pick('licenseQty'), licenseInfo: pick('licenseInfo'), cameraPlan: pick('cameraPlan'), cameraPlanAutoScope: snap.cameraPlanAutoScope || 0,
-      returnView: 'overview', returnPillarId: null, pillarId: null, serviceId: null, categoryId: null, view: 'summary'
+      returnView: 'overview', returnPillarId: null, pillarId: null, serviceId: null, categoryId: null, view: 'summary',
+      summaryEdit: null
     });
   }
 
@@ -4734,6 +4759,7 @@ class Component extends DCLogic {
                 // Computer Configuration visual card, captured at
                 // addPartsCategoryToSolution time -- see its docblock.
                 hasComputerVisual: !!s.hasComputerVisual, computerVisual: s.computerVisual || null,
+                onEdit: function () { self.editSelection(sKey); },
                 onRemove: function () { self.removeSelection(sKey); }
               };
             })
@@ -5136,6 +5162,23 @@ class Component extends DCLogic {
       currentCategory: currentCategory,
       openSummary: function () { self.openSummary(); },
       closeSummary: function () { self.closeSummary(); },
+      summaryEditBar: (function () {
+        var se = self.state.summaryEdit;
+        var show = !!se && view !== 'summary' && view !== 'checkout';
+        var cur = se ? selections[se.key] : null;
+        var state = !se ? 'none' : (!cur ? 'removed' : (cur !== se.startEntry ? 'applied' : 'pending'));
+        return {
+          show: show,
+          title: se ? 'Editing ' + se.serviceName : '',
+          text: state === 'applied'
+            ? ('✓ Your changes are in the solution.' + (typeof window !== 'undefined' && window.SolutionSave && window.SolutionSave.current() ? ' On the Summary, click Update saved solution to save them.' : ''))
+            : (state === 'removed' ? 'This item was taken out of the solution.'
+            : 'Make your changes, then click Update in Solution to apply them.'),
+          barClass: 'se-bar se-' + state,
+          backLabel: state === 'pending' ? 'Back to Summary without changes' : 'Back to Summary',
+          onBack: function () { self.finishSummaryEdit(); }
+        };
+      })(),
       hasSelections: selectionCount > 0,
       noSelections: selectionCount === 0 && !hasSummaryChecklist,
       summaryGroups: summaryGroups,
