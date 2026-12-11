@@ -41,6 +41,51 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/connectwise.php';
 
+/*
+ * Client Coordinator (added 2026-12-11, per Michael): while visiting each company that IS a customer here,
+ * step() also reads that company's Team tab (GET /company/companies/{id}/teams) and stores the member(s)
+ * with the "Client Coordinator" team role on customers.coordinator_name / coordinator_identifier. The Team
+ * tab has no company-wide list endpoint, so this is one request per customer -- which is why step()
+ * is no longer pure DB work and the HTTP caller's batch is capped at 50. Companies with no customer row
+ * are still skipped without any request. A Team-tab failure is recorded on the queue row but never
+ * blocks the territory update that ran just before it.
+ */
+const RELATIONSHIPS_CW_COORDINATOR_ROLE = 'Client Coordinator';
+
+/**
+ * The Client Coordinator(s) on one ConnectWise company's Team tab: ['name' => 'A, B', 'identifier' =>
+ * 'aid, bid'], or both null when there are none. Matched on the team role's name, case-insensitively,
+ * and filtered here rather than with a conditions= on teamRole/name -- a company's team is a handful of
+ * rows, and filtering locally avoids depending on how ConnectWise handles conditions on related fields.
+ */
+function relationships_cw_company_coordinators(string $companyCwId): array
+{
+    $rows = relationships_cw_request('/company/companies/' . rawurlencode($companyCwId) . '/teams', ['pageSize' => '100']);
+    $names = [];
+    $ids = [];
+    foreach ($rows as $r) {
+        $role = is_array($r['teamRole'] ?? null) ? (string) ($r['teamRole']['name'] ?? '') : '';
+        if (strcasecmp(trim($role), RELATIONSHIPS_CW_COORDINATOR_ROLE) !== 0) {
+            continue;
+        }
+        $m = is_array($r['member'] ?? null) ? $r['member'] : [];
+        $name = trim((string) ($m['name'] ?? ''));
+        $ident = trim((string) ($m['identifier'] ?? ''));
+        if ($name === '' && $ident === '') {
+            continue;
+        }
+        $label = $name !== '' ? $name : $ident;
+        if (!in_array($label, $names, true)) {
+            $names[] = $label;
+            $ids[] = $ident;
+        }
+    }
+    return $names === []
+        ? ['name' => null, 'identifier' => null]
+        // identifier keeps one slot per name (possibly empty) so the two lists stay aligned.
+        : ['name' => implode(', ', $names), 'identifier' => implode(', ', $ids)];
+}
+
 /**
  * Rebuilds the territory queue from scratch: every ConnectWise Company,
  * unfiltered (see file header), with its id/name/territory. Unlike the
@@ -107,6 +152,15 @@ function relationships_cw_territory_sync_step(PDO $pdo, int $batchSize = 100): a
     $rows = $pending->fetchAll(PDO::FETCH_ASSOC);
 
     $updateCustomer = $pdo->prepare('UPDATE customers SET territory_name = :territory WHERE connectwise_id = :cw');
+    // Active clients only (not prospects/residential, not excluded): coordinators belong to clients, and
+    // there are ~1,700 prospect rows that would each cost a ConnectWise request for nothing.
+    $hasCustomer = $pdo->prepare(
+        "SELECT 1 FROM customers WHERE connectwise_id = :cw AND COALESCE(is_prospect_only, 0) = 0 AND COALESCE(is_residential, 0) = 0
+           AND COALESCE(cw_bucket, '') != 'excluded' LIMIT 1"
+    );
+    $updateCoordinator = $pdo->prepare(
+        'UPDATE customers SET coordinator_name = :n, coordinator_identifier = :i, coordinator_synced_at = datetime(\'now\') WHERE connectwise_id = :cw'
+    );
 
     $processed = 0;
     $errors = [];
@@ -117,6 +171,13 @@ function relationships_cw_territory_sync_step(PDO $pdo, int $batchSize = 100): a
                 ':territory' => $row['territory_name'],
                 ':cw' => $cwId,
             ]);
+
+            // Client Coordinator from the Team tab -- only for companies that are active clients here.
+            $hasCustomer->execute([':cw' => $cwId]);
+            if ($hasCustomer->fetchColumn() !== false) {
+                $coord = relationships_cw_company_coordinators($cwId);
+                $updateCoordinator->execute([':n' => $coord['name'], ':i' => $coord['identifier'], ':cw' => $cwId]);
+            }
 
             $pdo->prepare('UPDATE cw_territory_sync_queue SET status = \'done\', processed_at = datetime(\'now\'), error_message = NULL WHERE connectwise_id = :cw')
                 ->execute([':cw' => $cwId]);

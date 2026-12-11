@@ -493,6 +493,58 @@ a { color: inherit; }
   min-width: 0;
 }
 
+/* Client Coordinator filter bar + per-row coordinator (2026-12-11) -- see coordinatorFilterBarHtml() */
+.coord-filter-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0 0 16px;
+  padding: 12px 16px;
+  background: #FFFFFF;
+  border: 1px solid #D6DCE7;
+  border-radius: 14px;
+}
+.coord-filter-label {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  color: #5A6275;
+}
+.coord-filter-select {
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #1A2238;
+  padding: 7px 10px;
+  border: 1px solid #B6BECD;
+  border-radius: 8px;
+  background: #FFFFFF;
+  min-width: 240px;
+}
+.coord-filter-summary {
+  flex-basis: 100%;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #5A6275;
+}
+.overview-filter-btn.coord-none-btn { border-color: #E3B47A; color: #914513; background: #FFF8EF; }
+.coord-filter-note {
+  margin: -8px 0 16px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #914513;
+}
+.overview-coord {
+  flex: 0 0 auto;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #5A6275;
+  white-space: nowrap;
+}
+.overview-coord.none { color: #914513; font-style: italic; }
+
 .overview-name {
   font-size: 14px;
   font-weight: 600;
@@ -816,6 +868,16 @@ a { color: inherit; }
   gap: 12px;
   flex-wrap: wrap;
 }
+
+.customer-coordinator {
+  width: 100%;
+  margin-top: 2px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--cbt-text-muted, #5A6275);
+}
+.customer-coordinator b { color: var(--cbt-text-primary, #1A2238); }
+.customer-coordinator-none { font-style: italic; }
 
 .customer-name {
   font-family: 'Plus Jakarta Sans', sans-serif;

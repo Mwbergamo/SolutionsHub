@@ -89,7 +89,7 @@ require_once __DIR__ . '/opportunity-scoring.php';
 require_once __DIR__ . '/sherweb-core.php';
 
 $pdo = relationships_db();
-relationships_require_login($pdo);
+$currentUser = relationships_require_login($pdo);
 $allowedTerritories = relationships_allowed_territories($pdo);
 
 $action = $_GET['action'] ?? '';
@@ -186,6 +186,15 @@ if ($action === 'overview') {
         ? ['sql' => '', 'params' => []]
         : relationships_territory_filter_sql($allowedTerritories, 'customers');
 
+    // Client Coordinator filter (2026-12-11, see territory-access.php): ?coordinator= (all / __none__ / a
+    // name); left out, a coordinator gets their own clients by default. Narrows active clients in the
+    // customer list, every gauge built from it, the portfolio billing trend, the To-Do gauge and Meetings
+    // Set This Week. Prospects, residential, M365 Renewals and the leaderboards are not narrowed.
+    $coordinator = relationships_coordinator_context($pdo, $allowedTerritories, $currentUser, isset($_GET['coordinator']) ? (string) $_GET['coordinator'] : null);
+    $coordFilter = relationships_coordinator_filter_sql($coordinator['applied'], 'customers');
+    $coordFilterC = relationships_coordinator_filter_sql($coordinator['applied'], 'c');
+    $territoryFilter = ['sql' => $territoryFilter['sql'] . ' ' . $coordFilter['sql'], 'params' => array_merge($territoryFilter['params'], $coordFilter['params'])];
+
     // No LIMIT here -- fixed 2026-09-26. This used to read "...ORDER BY
     // name ASC LIMIT 500", harmless back when the whole `customers` table
     // was real (agreement-backed) customers only. Once the Prospect
@@ -210,7 +219,7 @@ if ($action === 'overview') {
     // queries for the gauges (so they're correct regardless of list size)
     // rather than reintroducing a LIMIT that silently drops real data.
     $customerStmt = $pdo->prepare(
-        "SELECT id, name, is_peoplefirst, is_prospect_only, is_residential, cw_status_name, ticket_count_ytd, active_contact_count, has_recent_billing, territory_name, cx_issue_ticket_count_90d, cx_issue_synced_at
+        "SELECT id, name, is_peoplefirst, is_prospect_only, is_residential, cw_status_name, ticket_count_ytd, active_contact_count, has_recent_billing, territory_name, cx_issue_ticket_count_90d, cx_issue_synced_at, coordinator_name
          FROM customers WHERE COALESCE(cw_bucket, '') != 'excluded' AND COALESCE(is_duplicate_hidden, 0) = 0 {$territoryFilter['sql']} ORDER BY name ASC"
     );
     $customerStmt->execute($territoryFilter['params']);
@@ -317,6 +326,7 @@ if ($action === 'overview') {
             'cw_status_name' => $r['cw_status_name'],
             'has_recent_billing' => $hasRecentBilling,
             'territory_name' => $r['territory_name'],
+            'coordinator_name' => $r['coordinator_name'],
             'last_outgrow_touch' => $lastTouch,
             'last_outgrow_touch_by' => $lastTouch !== null ? ($outgrowLatest[$customerId]['set_by_name'] ?? null) : null,
             'outgrow_days_since' => $outgrowDaysSince,
@@ -339,6 +349,7 @@ if ($action === 'overview') {
     $portfolioFilter = $allowedTerritories === null
         ? ['sql' => '', 'params' => []]
         : relationships_territory_filter_sql($allowedTerritories, 'customers');
+    $portfolioFilter = ['sql' => $portfolioFilter['sql'] . ' ' . $coordFilter['sql'], 'params' => array_merge($portfolioFilter['params'], $coordFilter['params'])];
     $portfolioStmt = $pdo->prepare(
         "SELECT customer_monthly_billing.month, SUM(customer_monthly_billing.total) AS total
          FROM customer_monthly_billing
@@ -383,6 +394,7 @@ if ($action === 'overview') {
     $todoTerritoryFilter = $allowedTerritories === null
         ? ['sql' => '', 'params' => []]
         : relationships_territory_filter_sql($allowedTerritories, 'c');
+    $todoTerritoryFilter = ['sql' => $todoTerritoryFilter['sql'] . ' ' . $coordFilterC['sql'], 'params' => array_merge($todoTerritoryFilter['params'], $coordFilterC['params'])];
     $todayEasternStr = $todayEastern->format('Y-m-d');
     $todoOverdue = 0;
     $todoDueToday = 0;
@@ -546,6 +558,7 @@ if ($action === 'overview') {
         'leaderboards' => $leaderboards,
         'customers' => $customers,
         'outgrow_backfill_stale' => $backfillStale,
+        'coordinator' => $coordinator,
     ]);
 }
 

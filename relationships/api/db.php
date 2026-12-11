@@ -727,6 +727,12 @@ function relationships_migrate(PDO $pdo): void
     // happens to match. NULL for a mock customer, or a real one that
     // hasn't been through a territory sync yet.
     relationships_add_column_if_missing($pdo, 'customers', 'territory_name', 'TEXT');
+    // Client Coordinator (2026-12-11, per Michael): the member(s) on the ConnectWise Company's Team tab
+    // with the "Client Coordinator" team role, written by the territory sync (connectwise-territory-sync-core.php).
+    // NULL = none on the Team tab (or never synced). Several coordinators are joined with ", ".
+    relationships_add_column_if_missing($pdo, 'customers', 'coordinator_name', 'TEXT');
+    relationships_add_column_if_missing($pdo, 'customers', 'coordinator_identifier', 'TEXT');
+    relationships_add_column_if_missing($pdo, 'customers', 'coordinator_synced_at', 'TEXT');
 
     // Which CRC (by email -- matched against the shared Microsoft 365
     // session, see auth/session.php and relationships_allowed_territories()

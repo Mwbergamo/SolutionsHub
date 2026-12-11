@@ -198,6 +198,10 @@
     // part of Total Customers -- Residential added 2026-09-26 per
     // Michael's "add another block for Residential customers").
     overviewListMode: null,
+    // Client Coordinator filter on the main screen (2026-12-11, see territory-access.php's
+    // relationships_coordinator_context()). null = not chosen yet this visit, so the server applies the
+    // default (a coordinator's own clients); 'all', '__none__' or a coordinator's name once picked.
+    coordinatorChoice: null,
     // Per-ConnectWise-status toggle chips shown above the Prospects list
     // (added 2026-09-26, per Michael: "Reps should be able to toggle
     // on/off each status to make their lists"). Map of cw_status_name ->
@@ -800,16 +804,24 @@
     state.overviewLoading = true;
     state.overviewError = null;
     render();
-    apiGet('api/dashboard.php?action=overview').then(function (r) {
+    var overviewUrl = 'api/dashboard.php?action=overview' + (state.coordinatorChoice !== null ? '&coordinator=' + encodeURIComponent(state.coordinatorChoice) : '');
+    // A newer load (e.g. the coordinator filter changed mid-flight) wins; an older reply is dropped.
+    var overviewSeq = (state.overviewSeq || 0) + 1;
+    state.overviewSeq = overviewSeq;
+    apiGet(overviewUrl).then(function (r) {
+      if (state.overviewSeq !== overviewSeq) return;
       state.overviewLoading = false;
       if (r.data && r.data.ok) {
         state.overview = r.data;
         maybeBackfillOutgrow(r.data);
+        // An open To-Do drill-down must follow the coordinator filter the gauge now reflects.
+        if (state.todoOverviewBucket) loadTodoOverview(state.todoOverviewBucket);
       } else {
         state.overviewError = (r.data && r.data.error) || 'Could not load the dashboard overview.';
       }
       render();
     }).catch(function () {
+      if (state.overviewSeq !== overviewSeq) return;
       state.overviewLoading = false;
       state.overviewError = 'Could not load the dashboard overview — check your connection.';
       render();
@@ -3593,7 +3605,7 @@
   }
 
   function territoryStepSyncLoop(chained) {
-    apiPost('api/sync.php?action=territory-step', { batch_size: 50 }).then(function (r) {
+    apiPost('api/sync.php?action=territory-step', { batch_size: 20 /* each customer is now one ConnectWise Team-tab request */ }).then(function (r) {
       if (!r.data || !r.data.ok) {
         state.territorySyncRunning = false;
         state.error = (r.data && r.data.error) || 'Territory sync failed partway through.';
@@ -3964,7 +3976,8 @@
     state.todoOverviewLoading = true;
     state.todoOverviewError = null;
     render();
-    apiGet('api/meetings.php?action=todo_overview&bucket=' + encodeURIComponent(bucket)).then(function (r) {
+    var coordApplied = (state.overview && state.overview.coordinator && state.overview.coordinator.applied) || '';
+    apiGet('api/meetings.php?action=todo_overview&bucket=' + encodeURIComponent(bucket) + (coordApplied ? '&coordinator=' + encodeURIComponent(coordApplied) : '')).then(function (r) {
       if (state.todoOverviewBucket !== bucket) return; // closed/switched while in flight
       state.todoOverviewLoading = false;
       if (r.data && r.data.ok) {
@@ -5665,7 +5678,7 @@
         '<div class="sync-progress-bar"><div class="sync-progress-fill" style="width:' + cpct + '%"></div></div>';
     } else if (state.territorySyncRunning) {
       var tpct = state.territorySyncTotal ? Math.min(100, Math.round((state.territorySyncProcessed / state.territorySyncTotal) * 100)) : 0;
-      html += '<div class="sync-progress-label">Contacts synced. Syncing Territories… ' + state.territorySyncProcessed + ' of ' + state.territorySyncTotal + ' companies (' + tpct + '%)</div>' +
+      html += '<div class="sync-progress-label">Contacts synced. Syncing Territories & Client Coordinators… ' + state.territorySyncProcessed + ' of ' + state.territorySyncTotal + ' companies (' + tpct + '%)</div>' +
         '<div class="sync-progress-bar"><div class="sync-progress-fill" style="width:' + tpct + '%"></div></div>';
     }
 
@@ -5754,10 +5767,10 @@
       }
 
       if (state.territorySyncDone) {
-        html += '<div class="sync-result">Territories: ' + (state.territorySyncTotals ? state.territorySyncTotals.done : 0) + ' companies synced' +
+        html += '<div class="sync-result">Territories & Client Coordinators: ' + (state.territorySyncTotals ? state.territorySyncTotals.done : 0) + ' companies synced' +
           (state.territorySyncTotals && state.territorySyncTotals.error ? ', ' + state.territorySyncTotals.error + ' failed (see below)' : '') + '.</div>';
       } else if (state.territorySyncTotals && (state.territorySyncTotals.done || state.territorySyncTotals.error)) {
-        html += '<div class="sync-result">Territories — last run: ' + state.territorySyncTotals.done + ' synced' +
+        html += '<div class="sync-result">Territories & Client Coordinators — last run: ' + state.territorySyncTotals.done + ' synced' +
           (state.territorySyncTotals.error ? ', ' + state.territorySyncTotals.error + ' failed' : '') +
           (state.territorySyncStartedAt ? ' — started ' + escapeHtml(fmtTimestamp(state.territorySyncStartedAt)) : '') + '.</div>';
       } else if (state.territorySyncTotals) {
@@ -5806,7 +5819,7 @@
     }
 
     if (state.territorySyncErrors.length) {
-      html += '<div class="sync-errors-title">Companies whose territory failed to sync (' + state.territorySyncErrors.length + '):</div><div class="sync-errors-list">';
+      html += '<div class="sync-errors-title">Companies whose territory or Client Coordinator failed to sync (' + state.territorySyncErrors.length + '):</div><div class="sync-errors-list">';
       state.territorySyncErrors.forEach(function (err) {
         html += '<div class="sync-error-row"><strong>' + escapeHtml(err.company_name) + '</strong>: ' + escapeHtml(err.error) + '</div>';
       });
@@ -5904,12 +5917,56 @@
     return overviewBodyHtml();
   }
 
+  // ---- Client Coordinator filter (2026-12-11) ------------------------------------------------
+  // A bar above the gauges: who the main screen is showing, a picker of every coordinator (with their
+  // active-client counts), and a shortcut to the clients with no coordinator on their ConnectWise Team tab.
+  // The server applies it (dashboard.php overview); prospects and residential are never narrowed by it.
+  function coordinatorFilterBarHtml() {
+    var co = state.overview && state.overview.coordinator;
+    if (!co) return '';
+    var applied = co.applied || '';
+    var NONE = '__none__';
+    var opts = '<option value="all"' + (applied === '' ? ' selected' : '') + '>All coordinators</option>' +
+      '<option value="' + NONE + '"' + (applied === NONE ? ' selected' : '') + '>No coordinator assigned (' + co.none_count + ')</option>';
+    var names = (co.options || []).slice();
+    if (applied && applied !== NONE && !names.some(function (o) { return o.name === applied; })) names.push({ name: applied, count: 0 });
+    names.forEach(function (o) {
+      var label = o.name + (o.name === co.my_name ? ' (you)' : '') + ' (' + o.count + ')';
+      opts += '<option value="' + escapeHtml(o.name) + '"' + (o.name === applied ? ' selected' : '') + '>' + escapeHtml(label) + '</option>';
+    });
+    var summary;
+    if (applied === '') summary = 'Showing every client.';
+    else if (applied === NONE) summary = 'Showing clients with no Client Coordinator on their ConnectWise Team tab.';
+    else if (applied === co.my_name) summary = 'Showing your clients' + (co.is_default ? ' (your default view)' : '') + '.';
+    else summary = 'Showing ' + escapeHtml(applied) + '’s clients.';
+    var html = '<div class="coord-filter-bar">' +
+      '<label class="coord-filter-label" for="coordinatorFilterSelect">Client Coordinator</label>' +
+      '<select id="coordinatorFilterSelect" class="coord-filter-select"' + (state.overviewLoading ? ' disabled' : '') + '>' + opts + '</select>' +
+      (co.my_name && applied !== co.my_name ? '<button type="button" class="overview-filter-btn" data-action="coordinator-filter" data-value="' + escapeHtml(co.my_name) + '">My clients</button>' : '') +
+      (co.none_count > 0 && applied !== NONE
+        ? '<button type="button" class="overview-filter-btn coord-none-btn" data-action="coordinator-show-none">' + co.none_count + (co.none_count === 1 ? ' client has' : ' clients have') + ' no coordinator</button>'
+        : '') +
+      '<span class="coord-filter-summary">' + summary + (state.overviewLoading ? ' Updating…' : '') + ' Prospects and residential aren’t filtered.</span>' +
+    '</div>';
+    if (!co.synced) {
+      html += '<div class="coord-filter-note">Client Coordinators come from each company’s Team tab in ConnectWise. Run ConnectWise Sync to load them.</div>';
+    }
+    return html;
+  }
+
+  function setCoordinatorChoice(value, openClientList) {
+    state.coordinatorChoice = value;
+    if (openClientList) state.overviewListMode = 'customers';
+    state.overviewLoading = false; // a filter change always re-asks, even if a load is in flight
+    loadOverview();
+  }
+
   function overviewBodyHtml() {
     if (state.overviewLoading && !state.overview) {
       return '<div class="loading">Loading dashboard…</div>';
     }
     if (state.overview) {
-      return gaugesHtml(state.overview.gauges || []) + leaderboardsHtml(state.overview.leaderboards || []) +
+      return coordinatorFilterBarHtml() + gaugesHtml(state.overview.gauges || []) + leaderboardsHtml(state.overview.leaderboards || []) +
         todoOverviewPanelHtml() +
         renewalsPanelHtml() +
         (state.overviewListMode === 'outgrow'
@@ -6634,7 +6691,11 @@
   function overviewRowHtml(c) {
     var badge = c.is_peoplefirst ? peopleFirstBadgeHtml() : (c.is_prospect_only ? prospectBadgeHtml() : (c.is_residential ? residentialBadgeHtml() : ''));
     return '<div class="overview-row" data-action="select-customer" data-id="' + c.id + '">' +
-      '<div class="overview-col-name"><span class="overview-name">' + escapeHtml(c.name) + '</span>' + badge + '</div>' +
+      '<div class="overview-col-name"><span class="overview-name">' + escapeHtml(c.name) + '</span>' + badge +
+        (!c.is_prospect_only && !c.is_residential && state.overview && state.overview.coordinator && state.overview.coordinator.synced
+          ? '<span class="overview-coord' + (c.coordinator_name ? '' : ' none') + '" title="Client Coordinator">' + (c.coordinator_name ? escapeHtml(c.coordinator_name) : 'No coordinator') + '</span>'
+          : '') +
+      '</div>' +
       '<div class="overview-col">' + (trendBadgeHtml(c.billing_trend) || '<span class="overview-dash">—</span>') + '</div>' +
       '<div class="overview-col"><span class="overview-count">' + c.ticket_count_ytd + '</span>' + trendBadgeHtml(c.ticket_trend) + '</div>' +
       '<div class="overview-col"><span class="overview-count">' + c.contact_count + '</span>' + trendBadgeHtml(c.contact_trend) + '</div>' +
@@ -7642,6 +7703,11 @@
       '<div class="customer-header-left">' +
         '<div class="customer-name">' + escapeHtml(detail.customer.name) + '</div>' +
         (detail.customer.is_peoplefirst ? peopleFirstBadgeHtml() : (detail.customer.is_prospect_only ? prospectBadgeHtml() : (detail.customer.is_residential ? residentialBadgeHtml() : ''))) +
+        // Client Coordinator from the ConnectWise Team tab (2026-12-11) -- see connectwise-territory-sync-core.php.
+        // Shown once a sync has looked; "None on the Team tab" when ConnectWise has nobody in that role.
+        (detail.customer.coordinator_synced_at
+          ? '<div class="customer-coordinator">Client Coordinator: ' + (detail.customer.coordinator_name ? '<b>' + escapeHtml(detail.customer.coordinator_name) + '</b>' : '<span class="customer-coordinator-none">None on the ConnectWise Team tab</span>') + '</div>'
+          : '') +
       '</div>' +
       '<div class="customer-header-right">' +
         (detail.customer.connectwise_id ? '<span data-favorite-mount data-favorite-app="relationships" data-favorite-label="' + escapeHtml(detail.customer.name) + '" data-favorite-url="relationships/?cw_company=' + encodeURIComponent(detail.customer.connectwise_id) + '"></span>' : '') +
@@ -10068,6 +10134,10 @@
         state.taskDraftDescription = e.target.value;
       });
     }
+    var coordinatorFilterSelect = document.getElementById('coordinatorFilterSelect');
+    if (coordinatorFilterSelect) {
+      coordinatorFilterSelect.addEventListener('change', function (e) { setCoordinatorChoice(e.target.value, false); });
+    }
     var taskAssigneeSelect = document.getElementById('taskAssigneeSelect');
     if (taskAssigneeSelect) {
       taskAssigneeSelect.addEventListener('change', function (e) {
@@ -10869,6 +10939,10 @@
       saveRenewalLink(el.getAttribute('data-sherweb'), 0);
     } else if (action === 'renewal-link-clear') {
       saveRenewalLink(el.getAttribute('data-sherweb'), null);
+    } else if (action === 'coordinator-filter') {
+      setCoordinatorChoice(el.getAttribute('data-value') || 'all', false);
+    } else if (action === 'coordinator-show-none') {
+      setCoordinatorChoice('__none__', true);
     } else if (action === 'toggle-todo-overview') {
       toggleTodoOverview(el.getAttribute('data-bucket'));
     } else if (action === 'riskscan-upload') {

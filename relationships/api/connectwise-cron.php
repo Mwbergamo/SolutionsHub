@@ -28,6 +28,7 @@ require_once __DIR__ . '/connectwise-prospect-sync-core.php';
 require_once __DIR__ . '/connectwise-ticket-history-sync-core.php';
 require_once __DIR__ . '/connectwise-contacts-sync-core.php';
 require_once __DIR__ . '/connectwise-opportunity-sync-core.php';
+require_once __DIR__ . '/connectwise-territory-sync-core.php';
 require_once __DIR__ . '/connectwise-ytd-billing-sync-core.php';
 
 set_time_limit(0);
@@ -197,9 +198,8 @@ if ($totalContactsErrors !== []) {
 // Opportunity/Risk ranking's Customer-Experience ticket signal (added
 // 2026-10-05 per Michael's "routine recommendation agent" request) --
 // runs last, same independent-queue pattern. Deliberately does NOT depend
-// on the Territory sync (territory-sync-core.php isn't wired into this
-// cron script at all yet -- a pre-existing gap, unrelated to this feature,
-// see claude/relationships-connectwise-sync.md) since it only needs each
+// on the Territory sync (which runs later in this script, since 2026-12-11)
+// since it only needs each
 // customer's connectwise_id, not its territory_name.
 echo "\n[" . date('c') . "] Starting ConnectWise Opportunity (ticket dispatch) sync...\n";
 
@@ -248,6 +248,32 @@ try {
 } catch (Throwable $e) {
     $ytdBillingError = $e->getMessage();
     fwrite(STDERR, "Dollars Billed YTD sync failed: {$ytdBillingError}\n");
+}
+
+// Territory + Client Coordinator (added to the nightly run 2026-12-11): the territory sync used to run only
+// from the dashboard's button; it now also reads each customer's Client Coordinator from the ConnectWise
+// Team tab (connectwise-territory-sync-core.php), which should stay current without anyone clicking.
+// A failure here is reported and the run continues.
+echo "\n[" . date('c') . "] Starting ConnectWise Territory + Client Coordinator sync...\n";
+$territoryError = null;
+try {
+    $territoryStart = relationships_cw_territory_sync_start($pdo);
+    echo "Queued {$territoryStart['total']} companies.\n";
+    $territoryErrors = [];
+    do {
+        $territoryResult = relationships_cw_territory_sync_step($pdo, 50);
+        echo "  processed {$territoryResult['processed_this_batch']} (remaining {$territoryResult['remaining']}, errors so far {$territoryResult['totals']['error']})\n";
+        foreach ($territoryResult['errors'] as $err) {
+            $territoryErrors[] = $err;
+        }
+    } while (!$territoryResult['done']);
+    echo "[" . date('c') . "] Done. " . $territoryResult['totals']['done'] . " companies processed, " . $territoryResult['totals']['error'] . " failed.\n";
+    foreach ($territoryErrors as $err) {
+        echo "  - company {$err['connectwise_id']} ({$err['company_name']}): {$err['error']}\n";
+    }
+} catch (Throwable $e) {
+    $territoryError = $e->getMessage();
+    fwrite(STDERR, "Territory + Client Coordinator sync failed: {$territoryError}\n");
 }
 
 // To-do assignees (added 2026-12-07): every active CodeBlue ConnectWise member, for the Outlook

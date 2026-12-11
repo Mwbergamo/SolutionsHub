@@ -158,6 +158,116 @@ function relationships_territory_filter_sql(array $territories, string $customer
     return ['sql' => $sql, 'params' => $params];
 }
 
+/* ------------------------------------------------------------------ *
+ * Client Coordinator filter (added 2026-12-11, per Michael: "filter companies by the client coordinator on
+ * the main screen ... make the default view for the coordinators their own customers ... see which clients
+ * have no coordinator assigned"). customers.coordinator_name comes from the ConnectWise Team tab (see
+ * connectwise-territory-sync-core.php) and may hold several names joined with ", ".
+ *
+ * It narrows ACTIVE clients only -- prospects and residential companies have no coordinator, so they're
+ * never filtered out by it (a coordinator's default view still shows the usual prospect counts). It is a
+ * view filter on top of territory access, not access control: anyone can switch to All coordinators.
+ * ------------------------------------------------------------------ */
+const RELATIONSHIPS_COORDINATOR_NONE = '__none__';
+
+/**
+ * SQL fragment (leading "AND") for a coordinator filter value on customers alias $alias:
+ * '' = no filter, RELATIONSHIPS_COORDINATOR_NONE = clients with no coordinator, otherwise one coordinator's
+ * name (matched as a whole entry of the ", "-joined list, case-insensitively).
+ */
+function relationships_coordinator_filter_sql(string $applied, string $alias = 'customers'): array
+{
+    if ($applied === '') {
+        return ['sql' => '', 'params' => []];
+    }
+    $notClient = "(COALESCE({$alias}.is_prospect_only, 0) = 1 OR COALESCE({$alias}.is_residential, 0) = 1)";
+    if ($applied === RELATIONSHIPS_COORDINATOR_NONE) {
+        return ['sql' => "AND ({$notClient} OR {$alias}.coordinator_name IS NULL OR TRIM({$alias}.coordinator_name) = '')", 'params' => []];
+    }
+    $esc = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $applied);
+    return [
+        'sql' => "AND ({$notClient} OR (', ' || {$alias}.coordinator_name || ',') LIKE :coord_filter ESCAPE '\\')",
+        'params' => [':coord_filter' => '%, ' . $esc . ',%'],
+    ];
+}
+
+/**
+ * Everything the main screen needs to show and apply the coordinator filter, for the signed-in user:
+ *   applied     -- the filter value in effect ('' all / '__none__' / a name)
+ *   my_name     -- the signed-in user's coordinator name, if they are one (matched by their name, or by
+ *                  their email's local part against the ConnectWise member identifier)
+ *   is_default  -- true when no filter was asked for and the default (their own clients) was used
+ *   options     -- [{ name, count }] every coordinator on an active client in the user's territories
+ *   none_count  -- active clients with no coordinator
+ *   synced      -- whether any coordinator lookup has run yet (false = run ConnectWise Sync first)
+ * $requested: null = not chosen (use the default), 'all' or '' = everyone, '__none__', or a name.
+ */
+function relationships_coordinator_context(PDO $pdo, ?array $allowedTerritories, ?array $user, ?string $requested): array
+{
+    $tf = $allowedTerritories === null ? ['sql' => '', 'params' => []] : relationships_territory_filter_sql($allowedTerritories, 'customers');
+    $stmt = $pdo->prepare(
+        "SELECT coordinator_name, coordinator_identifier, coordinator_synced_at FROM customers
+         WHERE COALESCE(cw_bucket, '') != 'excluded' AND COALESCE(is_duplicate_hidden, 0) = 0
+           AND COALESCE(is_prospect_only, 0) = 0 AND COALESCE(is_residential, 0) = 0 {$tf['sql']}"
+    );
+    $stmt->execute($tf['params']);
+    $counts = [];
+    $identByName = [];
+    $none = 0;
+    $synced = false;
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
+        if ($r['coordinator_synced_at'] !== null) {
+            $synced = true;
+        }
+        $names = array_values(array_filter(array_map('trim', explode(',', (string) $r['coordinator_name'])), 'strlen'));
+        if ($names === []) {
+            $none++;
+            continue;
+        }
+        $idents = array_map('trim', explode(',', (string) $r['coordinator_identifier']));
+        foreach ($names as $i => $n) {
+            $counts[$n] = ($counts[$n] ?? 0) + 1;
+            if (!empty($idents[$i])) {
+                $identByName[$n] = $idents[$i];
+            }
+        }
+    }
+    uksort($counts, 'strcasecmp');
+
+    $myName = null;
+    $userName = trim((string) ($user['name'] ?? ''));
+    $emailLocal = strtolower((string) strstr((string) ($user['email'] ?? ''), '@', true));
+    foreach (array_keys($counts) as $n) {
+        if (($userName !== '' && strcasecmp($n, $userName) === 0)
+            || ($emailLocal !== '' && strtolower($identByName[$n] ?? '') === $emailLocal)) {
+            $myName = $n;
+            break;
+        }
+    }
+
+    $requested = $requested === null ? null : trim($requested);
+    if ($requested === null) {
+        $applied = $myName ?? '';
+    } elseif ($requested === '' || strtolower($requested) === 'all') {
+        $applied = '';
+    } else {
+        $applied = mb_substr($requested, 0, 120);
+    }
+
+    $options = [];
+    foreach ($counts as $n => $c) {
+        $options[] = ['name' => $n, 'count' => $c];
+    }
+    return [
+        'applied' => $applied,
+        'my_name' => $myName,
+        'is_default' => $requested === null,
+        'options' => $options,
+        'none_count' => $none,
+        'synced' => $synced,
+    ];
+}
+
 /**
  * Single-customer gate for detail/action endpoints (customers.php's
  * `detail` action, peoplefirst.php's `log`, meetings.php's per-customer

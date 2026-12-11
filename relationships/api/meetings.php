@@ -566,6 +566,10 @@ if ($action === 'todo_overview') {
     $territoryFilter = $allowedTerritories === null
         ? ['sql' => '', 'params' => []]
         : relationships_territory_filter_sql($allowedTerritories, 'c');
+    // Same Client Coordinator filter as the gauge's counts (dashboard.php overview), so the list behind a
+    // number matches it. The front page passes the filter it has applied; no parameter = no filter.
+    $coordFilter = relationships_coordinator_filter_sql(trim((string) ($_GET['coordinator'] ?? '')), 'c');
+    $territoryFilter = ['sql' => $territoryFilter['sql'] . ' ' . $coordFilter['sql'], 'params' => array_merge($territoryFilter['params'], $coordFilter['params'])];
     $today = (new DateTimeImmutable('today', new DateTimeZone('America/New_York')))->format('Y-m-d');
     $bucketClause = [
         'overdue' => 'AND t.due_date IS NOT NULL AND t.due_date < :today',
