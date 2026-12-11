@@ -193,6 +193,34 @@ function relationships_solution_files(PDO $pdo, int $solutionId): array
     }, $stmt->fetchAll(PDO::FETCH_ASSOC));
 }
 
+/**
+ * PeopleFirst summary of a saved solution's state (2026-12-11, for the Hub's Saved Solutions list and
+ * version history). A solution counts as PeopleFirst when its Managed IT approach is 'peoplefirst' with
+ * at least one member -- the same test the Hub uses to offer PeopleFirst Check Out. Dollar figures come
+ * from managedITNums, the pricing the Hub computed when it was saved. Returns null when it isn't PeopleFirst.
+ */
+function relationships_solution_pf_summary(?array $state): ?array
+{
+    $mi = is_array($state['managedIT'] ?? null) ? $state['managedIT'] : [];
+    $members = (int) ($mi['members'] ?? 0);
+    if (($mi['approach'] ?? '') !== 'peoplefirst' || $members <= 0) {
+        return null;
+    }
+    $n = is_array($state['managedITNums'] ?? null) ? $state['managedITNums'] : [];
+    $devices = 0;
+    foreach ((is_array($mi['devices'] ?? null) ? $mi['devices'] : []) as $qty) {
+        $devices += max(0, (int) $qty);
+    }
+    $support = (float) ($n['supportMonthly'] ?? 0);
+    return [
+        'members' => $members,
+        'devices' => $devices,
+        'per_member' => round((float) ($n['perMemberPrice'] ?? ($support / $members)), 2),
+        'monthly' => round($support + (float) ($n['softwareMonthly'] ?? 0) + (float) ($n['hardwareMonthly'] ?? 0), 2),
+        'onboarding' => round((float) ($n['onboardingTotal'] ?? 0), 2),
+    ];
+}
+
 function relationships_solution_row(PDO $pdo, array $r, bool $withFiles, ?array $viewer = null): array
 {
     $pillars = json_decode((string) ($r['pillars'] ?? '[]'), true);
@@ -208,6 +236,8 @@ function relationships_solution_row(PDO $pdo, array $r, bool $withFiles, ?array 
         'updated_at' => $r['updated_at'],
         'updated_by_name' => $r['updated_by_name'],
         'file_count' => (int) ($r['file_count'] ?? 0),
+        'revision_count' => (int) ($r['revision_count'] ?? 0),
+        'peoplefirst' => relationships_solution_pf_summary(json_decode((string) ($r['state_json'] ?? ''), true)),
         'can_delete' => $viewer !== null && (((int) $r['created_by_user_id'] === (int) $viewer['id']) || relationships_is_territory_admin_email($viewer['email'] ?? '')),
     ];
     $out['link'] = relationships_solution_link((int) $r['id']);
@@ -221,7 +251,8 @@ function relationships_solution_row(PDO $pdo, array $r, bool $withFiles, ?array 
 
 const RELATIONSHIPS_SOLUTION_SELECT =
     'SELECT s.*, c.name AS customer_name, c.connectwise_id AS customer_cw_id,
-            (SELECT COUNT(*) FROM solution_files f WHERE f.solution_id = s.id AND f.kind = \'attachment\') AS file_count
+            (SELECT COUNT(*) FROM solution_files f WHERE f.solution_id = s.id AND f.kind = \'attachment\') AS file_count,
+            (SELECT COUNT(*) FROM solution_revisions rv WHERE rv.solution_id = s.id) AS revision_count
      FROM customer_solutions s JOIN customers c ON c.id = s.customer_id';
 
 function relationships_solution_load(PDO $pdo, ?array $allowedTerritories, int $id): array
@@ -271,10 +302,18 @@ if ($action === 'list') {
         $like = '%' . $q . '%';
         $params += [':q1' => $like, ':q2' => $like, ':q3' => $like, ':q4' => $like, ':q5' => $like];
     }
-    $sql = RELATIONSHIPS_SOLUTION_SELECT . ($where ? ' WHERE ' . implode(' AND ', $where) : '') . ' ORDER BY s.created_at DESC, s.id DESC LIMIT 300';
+    // ?peoplefirst=1 (2026-12-11, the Hub's Saved Solutions list): only PeopleFirst configurations, most
+    // recently changed first. Whether a solution is PeopleFirst lives inside state_json, so it's filtered here
+    // after the query -- with a wider row cap so the filter still has 300 to return.
+    $pfOnly = ($_GET['peoplefirst'] ?? '') === '1';
+    $order = ($_GET['sort'] ?? '') === 'updated' || $pfOnly ? 's.updated_at DESC, s.id DESC' : 's.created_at DESC, s.id DESC';
+    $sql = RELATIONSHIPS_SOLUTION_SELECT . ($where ? ' WHERE ' . implode(' AND ', $where) : '') . ' ORDER BY ' . $order . ' LIMIT ' . ($pfOnly ? 2000 : 300);
     $stmt = $pdo->prepare($sql);
     $stmt->execute($params);
     $rows = array_map(static fn (array $r): array => relationships_solution_row($pdo, $r, false, $user), $stmt->fetchAll(PDO::FETCH_ASSOC));
+    if ($pfOnly) {
+        $rows = array_slice(array_values(array_filter($rows, static fn (array $r): bool => $r['peoplefirst'] !== null)), 0, 300);
+    }
     relationships_respond(200, ['ok' => true, 'solutions' => $rows]);
 }
 
@@ -289,6 +328,71 @@ if ($action === 'get') {
     $state = json_decode((string) $row['state_json'], true);
     $out['state'] = is_array($state) ? $state : new stdClass();
     relationships_respond(200, ['ok' => true, 'solution' => $out]);
+}
+
+// ---------------------------------------------------------------- revisions
+// Version history of one saved solution (2026-12-11): the current version first, then each earlier version
+// that an Update replaced, newest first. No configuration data here -- 'revision' fetches one to open.
+if ($action === 'revisions') {
+    $id = (int) ($_GET['id'] ?? 0);
+    if ($id <= 0) {
+        relationships_respond(400, ['ok' => false, 'error' => 'Missing/invalid id.']);
+    }
+    $row = relationships_solution_load($pdo, $allowedTerritories, $id);
+    $versions = [[
+        'rev_id' => null,
+        'current' => true,
+        'name' => $row['name'],
+        'customer_name' => $row['customer_name'],
+        'saved_at' => $row['updated_at'],
+        'saved_by_name' => $row['updated_by_name'],
+        'peoplefirst' => relationships_solution_pf_summary(json_decode((string) $row['state_json'], true)),
+    ]];
+    $stmt = $pdo->prepare(
+        'SELECT r.*, c.name AS customer_name FROM solution_revisions r LEFT JOIN customers c ON c.id = r.customer_id
+         WHERE r.solution_id = :id ORDER BY r.id DESC LIMIT 200'
+    );
+    $stmt->execute([':id' => $id]);
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
+        $versions[] = [
+            'rev_id' => (int) $r['id'],
+            'current' => false,
+            'name' => $r['name'],
+            'customer_name' => $r['customer_name'],
+            'saved_at' => $r['saved_at'],
+            'saved_by_name' => $r['saved_by_name'],
+            'replaced_at' => $r['replaced_at'],
+            'replaced_by_name' => $r['replaced_by_name'],
+            'peoplefirst' => relationships_solution_pf_summary(json_decode((string) $r['state_json'], true)),
+        ];
+    }
+    relationships_respond(200, ['ok' => true, 'versions' => $versions]);
+}
+
+// ---------------------------------------------------------------- revision
+// One earlier version's configuration, to open in the Hub. Restoring it is just an ordinary Update of the
+// solution with this state loaded -- which archives the version it replaces, so nothing is ever lost.
+if ($action === 'revision') {
+    $id = (int) ($_GET['id'] ?? 0);
+    $revId = (int) ($_GET['rev'] ?? 0);
+    if ($id <= 0 || $revId <= 0) {
+        relationships_respond(400, ['ok' => false, 'error' => 'Missing/invalid id.']);
+    }
+    relationships_solution_load($pdo, $allowedTerritories, $id);
+    $stmt = $pdo->prepare('SELECT * FROM solution_revisions WHERE id = :r AND solution_id = :s');
+    $stmt->execute([':r' => $revId, ':s' => $id]);
+    $r = $stmt->fetch(PDO::FETCH_ASSOC);
+    if ($r === false) {
+        relationships_respond(404, ['ok' => false, 'error' => 'That version was not found.']);
+    }
+    $state = json_decode((string) $r['state_json'], true);
+    relationships_respond(200, ['ok' => true, 'revision' => [
+        'rev_id' => (int) $r['id'],
+        'name' => $r['name'],
+        'saved_at' => $r['saved_at'],
+        'saved_by_name' => $r['saved_by_name'],
+        'state' => is_array($state) ? $state : new stdClass(),
+    ]]);
 }
 
 // ---------------------------------------------------------------- file
@@ -458,6 +562,17 @@ if ($action === 'save') {
             )->execute([':c' => $customerId, ':n' => $name, ':p' => json_encode($pillars), ':s' => $searchText, ':j' => $stateRaw, ':u' => $user['id'], ':un' => $user['name']]);
             $id = (int) $pdo->lastInsertId();
         } else {
+            // Keep the version being replaced (2026-12-11, version history) -- unless this Update changes
+            // nothing about the configuration, its name or its customer (e.g. only files were added).
+            $changed = $existing['state_json'] !== $stateRaw || $existing['name'] !== $name || (int) $existing['customer_id'] !== $customerId;
+            if ($changed) $pdo->prepare(
+                'INSERT INTO solution_revisions (solution_id, customer_id, name, pillars, state_json, saved_at, saved_by_user_id, saved_by_name, replaced_by_name)
+                 VALUES (:s, :c, :n, :p, :j, :at, :u, :un, :rn)'
+            )->execute([
+                ':s' => $id, ':c' => (int) $existing['customer_id'], ':n' => $existing['name'], ':p' => $existing['pillars'],
+                ':j' => $existing['state_json'], ':at' => $existing['updated_at'], ':u' => $existing['updated_by_user_id'],
+                ':un' => (string) $existing['updated_by_name'], ':rn' => (string) $user['name'],
+            ]);
             $pdo->prepare(
                 'UPDATE customer_solutions SET customer_id = :c, name = :n, pillars = :p, search_text = :s, state_json = :j,
                         updated_at = datetime(\'now\'), updated_by_user_id = :u, updated_by_name = :un WHERE id = :id'
@@ -665,6 +780,7 @@ if ($action === 'delete') {
     }
     $pdo->prepare('DELETE FROM solution_files WHERE solution_id = :id')->execute([':id' => $id]);
     $pdo->prepare('DELETE FROM solution_cw_links WHERE solution_id = :id')->execute([':id' => $id]);
+    $pdo->prepare('DELETE FROM solution_revisions WHERE solution_id = :id')->execute([':id' => $id]);
     $pdo->prepare('DELETE FROM customer_solutions WHERE id = :id')->execute([':id' => $id]);
     relationships_solution_rm_dir(relationships_solution_dir((int) $row['customer_id'], $id));
     relationships_respond(200, ['ok' => true]);

@@ -155,11 +155,15 @@ document.documentElement.setAttribute('data-theme', 'light');
             </div>
             <div style="font-family:'Plus Jakarta Sans',sans-serif;font-size:25px;font-weight:700;color:var(--cbt-text-on-dark-primary);">Solutions Creator</div>
           </div>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <!-- Saved Solutions (2026-12-11) -- button rendered by solution-save.js: browse, review and revise saved solutions -->
+          <span id="solution-browse-mount" style="display:contents"></span>
           <!-- Project Mode toggle (2026-09-23) -- see claude/solutions-creator-project-mode.md -->
           <button data-on-click="{{onToggleProjectMode}}" style="{{projectModeToggleStyle}}">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"></rect><rect x="14" y="3" width="7" height="7" rx="1.5"></rect><rect x="3" y="14" width="7" height="7" rx="1.5"></rect><rect x="14" y="14" width="7" height="7" rx="1.5"></rect></svg>
             {{projectModeLabel}}
           </button>
+          </div>
         </div>
         <div style="margin-top:8px;margin-left:50px;font-size:14px;color:#5A6275;max-width:680px;">Search services, or tap into whatever's relevant to this conversation.</div>
 
@@ -2143,7 +2147,7 @@ document.documentElement.setAttribute('data-theme', 'light');
 <script src="assets/clyde/clyde-season.js?v=1"></script>
 <script src="app.js?v=cb4"></script>
 <script src="camera-plan.js?v=3"></script>
-<script src="solution-save.js?v=5"></script>
+<script src="solution-save.js?v=6"></script>
 <script src="runtime.js?v=62c06d5"></script>
 <script src="home-dashboard.js?v=1"></script>
 <script>

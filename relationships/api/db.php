@@ -1022,6 +1022,27 @@ function relationships_migrate(PDO $pdo): void
         )
     SQL);
     $pdo->exec('CREATE INDEX IF NOT EXISTS idx_solution_files_solution ON solution_files(solution_id)');
+
+    // Saved-solution version history (2026-12-11): every "Update saved solution" first copies the
+    // version it is about to replace here, so reps can look back at an earlier configuration and restore
+    // it. Only the configuration (state_json) and its name/customer are kept per version -- attached files
+    // and photos are not versioned. saved_at/saved_by_* are when that version was originally saved.
+    $pdo->exec(<<<'SQL'
+        CREATE TABLE IF NOT EXISTS solution_revisions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            solution_id INTEGER NOT NULL REFERENCES customer_solutions(id) ON DELETE CASCADE,
+            customer_id INTEGER,
+            name TEXT NOT NULL,
+            pillars TEXT NOT NULL DEFAULT '[]',
+            state_json TEXT NOT NULL,
+            saved_at TEXT NOT NULL,
+            saved_by_user_id INTEGER,
+            saved_by_name TEXT NOT NULL DEFAULT '',
+            replaced_at TEXT NOT NULL DEFAULT (datetime('now')),
+            replaced_by_name TEXT NOT NULL DEFAULT ''
+        )
+    SQL);
+    $pdo->exec('CREATE INDEX IF NOT EXISTS idx_solution_revisions_solution ON solution_revisions(solution_id, id DESC)');
     // Marked-up camera photos are also attached to the customer's ConnectWise company (solutions.php).
     relationships_add_column_if_missing($pdo, 'solution_files', 'cw_upload_status', 'TEXT');
     relationships_add_column_if_missing($pdo, 'solution_files', 'cw_document_id', 'TEXT');

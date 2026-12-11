@@ -11,6 +11,15 @@
  * What is saved: the Hub's working state (Component.getSolutionSnapshot()), the camera-layout photos, and any
  * attached files. Reopening goes through Component.loadSolutionSnapshot().
  *
+ * Saved Solutions list + version history (added 2026-12-11):
+ *   - A "Saved Solutions" button in the Solutions Creator header (<span id="solution-browse-mount">) opens a
+ *     searchable list of saved solutions across every customer the rep can see -- PeopleFirst configurations
+ *     by default -- and clicking one opens it in the editor, the same as reopening it from a dashboard.
+ *   - Every "Update saved solution" keeps the version it replaces (relationships/api/solutions.php,
+ *     solution_revisions). "Version history" on the Summary screen lists them; opening an earlier version
+ *     loads it into the editor, and "Restore this version" (an ordinary Update) makes it current again.
+ *     Only the configuration is versioned -- attached files and camera photos stay as they are now.
+ *
  * Also handles two URL parameters when the Hub opens:
  *   ?solution=ID                 reopen that saved solution on the Summary screen for editing
  *   ?customer_id=ID&customer_name=NAME   (from the dashboard's "New solution") pre-selects the customer for Save
@@ -24,7 +33,10 @@
   var ACCEPT = '.pdf,.doc,.docx,.xls,.xlsx,.xlsm,.csv,.ppt,.pptx,.txt,.rtf,.odt,.ods,.msg,.eml,.png,.jpg,.jpeg,.gif,.webp,.vsd,.vsdx,.zip';
 
   // meta = what the Hub currently has open: null for an unsaved solution
-  var meta = { id: 0, name: '', customerId: 0, customerName: '', files: [], link: '', cwLinks: [] };
+  var meta = { id: 0, name: '', customerId: 0, customerName: '', files: [], link: '', cwLinks: [], revisionCount: 0, viewingRev: null };
+  var br = null; // Saved Solutions list state, null when closed
+  var hx = null; // version history state, null when closed
+  var browseEl = null;
   var lk = null; // ConnectWise-link picker state, null when closed
   var dlg = null; // modal state, null when closed
   var mountEl = null;
@@ -84,7 +96,24 @@
       '.ss-drop{margin-top:8px;border:2px dashed var(--cbt-card-border,#D6DCE7);border-radius:10px;padding:14px;text-align:center;font-size:13px;font-weight:600;color:var(--cbt-text-on-dark-muted,#5A6275);cursor:pointer}',
       '.ss-drop.over{border-color:#4D7BD6;color:#2F5BB8}',
       '.ss-err{margin-top:12px;font-size:13px;font-weight:700;color:var(--cbt-danger-text,#A9212C)}',
-      '.ss-foot{margin-top:20px;display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap}'
+      '.ss-foot{margin-top:20px;display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap}',
+      '.ss-modal.wide{width:min(760px,100%)}',
+      '.ss-tabs{margin-top:12px;display:flex;gap:6px}',
+      '.ss-tab{border:1px solid #B6BECD;background:#fff;color:#1A2238;border-radius:999px;padding:6px 14px;font:700 12.5px/1.2 inherit;cursor:pointer}',
+      '.ss-tab.on{background:#2F5BB8;border-color:#2F5BB8;color:#fff}',
+      '.ss-list{margin-top:12px;display:flex;flex-direction:column;gap:8px;max-height:58vh;overflow:auto}',
+      '.ss-item{display:flex;align-items:center;gap:14px;width:100%;text-align:left;border:1px solid #D6DCE7;border-radius:10px;background:#fff;color:#1A2238;padding:11px 14px;cursor:pointer;font-family:inherit}',
+      '.ss-item:hover{border-color:#4D7BD6;background:#F5F8FE}',
+      '.ss-item.cur{border-color:#2F5BB8;box-shadow:inset 3px 0 0 #2F5BB8}',
+      '.ss-item .m{flex:1;min-width:0}',
+      '.ss-item .t{font-size:14px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+      '.ss-item .d{margin-top:3px;font-size:12px;font-weight:600;color:#5A6275}',
+      '.ss-item .pf{flex:0 0 auto;text-align:right;font-size:12px;font-weight:600;color:#5A6275;line-height:1.45}',
+      '.ss-item .pf b{display:block;font-size:14.5px;color:#1A2238}',
+      '.ss-item .go{flex:0 0 auto;font-size:12.5px;font-weight:700;color:#2F5BB8}',
+      '.ss-pill{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;background:#E7EEFB;color:#2F5BB8;font-size:10.5px;font-weight:700;vertical-align:1px}',
+      '.ss-btn.small{padding:8px 14px;font-size:12.5px}',
+      '.ss-banner.rev{color:#914513}'
     ].join('\n');
     var st = document.createElement('style');
     st.id = 'ss-styles';
@@ -99,11 +128,15 @@
     var info = a ? a.solutionSaveInfo() : { count: 0 };
     var h = '';
     if (meta.id) {
-      h += '<button type="button" class="ss-btn" data-ss="update"' + (info.count ? '' : ' disabled') + '>Update saved solution</button>' +
+      h += '<button type="button" class="ss-btn" data-ss="update"' + (info.count ? '' : ' disabled') + '>' + (meta.viewingRev ? 'Restore this version' : 'Update saved solution') + '</button>' +
         '<button type="button" class="ss-btn alt" data-ss="save-new"' + (info.count ? '' : ' disabled') + '>Save as new</button>' +
         '<button type="button" class="ss-btn alt" data-ss="copy-link" title="Copy this solution\'s unique link">Copy link</button>' +
         '<button type="button" class="ss-btn alt" data-ss="open-link" title="Post this solution\'s link as a comment on a pre-sales ConnectWise project">Link to ConnectWise project</button>' +
-        '<div class="ss-banner">Editing saved solution <b>' + esc(meta.name) + '</b> for <b>' + esc(meta.customerName) + '</b>. “Update” replaces the saved copy on the customer\'s dashboard.' +
+        '<button type="button" class="ss-btn alt" data-ss="history" title="See earlier versions of this solution">Version history' + (meta.revisionCount ? ' (' + (meta.revisionCount + 1) + ')' : '') + '</button>' +
+        (meta.viewingRev
+          ? '<div class="ss-banner rev">You\'re looking at an earlier version of <b>' + esc(meta.name) + '</b>, saved ' + esc(fmtWhen(meta.viewingRev.saved_at)) + (meta.viewingRev.saved_by_name ? ' by ' + esc(meta.viewingRev.saved_by_name) : '') + '. “Restore this version” makes it the current one (the version it replaces is kept in the history). <button type="button" class="ss-link" data-ss="back-to-current">Back to the current version</button></div>'
+          : '') +
+        '<div class="ss-banner">Editing saved solution <b>' + esc(meta.name) + '</b> for <b>' + esc(meta.customerName) + '</b>. “Update” replaces the saved copy on the customer\'s dashboard; the earlier copy is kept in Version history.' +
         (meta.cwLinks.length ? '<br>Linked in ConnectWise: ' + meta.cwLinks.map(function (l) { return '<b>' + esc(l.project_name || ('Project #' + l.project_id)) + '</b>' + (l.status === 'failed' ? ' (note failed)' : ''); }).join(', ') : '') + '</div>';
     } else {
       h += '<button type="button" class="ss-btn" data-ss="save-new"' + (info.count ? '' : ' disabled') + ' title="' + (info.count ? 'Save this solution to a customer\'s dashboard' : 'Add something to the solution first') + '">Save to customer</button>';
@@ -115,6 +148,7 @@
   }
 
   function tryMount() {
+    renderBrowseMount();
     var el = document.getElementById('solution-save-mount');
     if (!el) { mountEl = null; return; }
     if (el !== mountEl) { mountEl = el; el.removeAttribute('data-ss-html'); }
@@ -157,7 +191,8 @@
     var info = a.solutionSaveInfo();
     var photoCount = ((a.state.cameraPlan && a.state.cameraPlan.photos) || []).length;
     var h = '<div class="ss-back" data-ss="back"><div class="ss-modal" role="dialog" aria-modal="true">' +
-      '<div class="ss-h">' + (dlg.mode === 'update' ? 'Update saved solution' : 'Save solution to customer') + '</div>' +
+      '<div class="ss-h">' + (dlg.mode === 'update' ? (meta.viewingRev ? 'Restore this version' : 'Update saved solution') : 'Save solution to customer') + '</div>' +
+      (dlg.mode === 'update' && meta.viewingRev ? '<div class="ss-note">This makes the version saved ' + esc(fmtWhen(meta.viewingRev.saved_at)) + ' the current one. The version it replaces stays in the history.</div>' : '') +
       '<div class="ss-sub">' + info.count + (info.count === 1 ? ' item' : ' items') + ' across ' + (info.pillars.join(', ') || 'no service') + '. It will appear on the customer\'s dashboard under Solutions.</div>';
 
     h += '<div class="ss-lbl">Customer</div>';
@@ -194,7 +229,7 @@
 
     if (dlg.error) h += '<div class="ss-err">' + esc(dlg.error) + '</div>';
     h += '<div class="ss-foot"><button type="button" class="ss-btn alt" data-ss="cancel"' + (dlg.busy ? ' disabled' : '') + '>Cancel</button>' +
-      '<button type="button" class="ss-btn" data-ss="submit"' + (dlg.busy ? ' disabled' : '') + '>' + (dlg.busy ? 'Saving…' : (dlg.mode === 'update' ? 'Update solution' : 'Save solution')) + '</button></div>' +
+      '<button type="button" class="ss-btn" data-ss="submit"' + (dlg.busy ? ' disabled' : '') + '>' + (dlg.busy ? 'Saving…' : (dlg.mode === 'update' ? (meta.viewingRev ? 'Restore version' : 'Update solution') : 'Save solution')) + '</button></div>' +
       '</div></div>';
 
     var wrap = document.getElementById('ss-modal-root');
@@ -297,7 +332,7 @@
         return;
       }
       var s = r.solution;
-      meta = { id: s.id, name: s.name, customerId: s.customer_id, customerName: s.customer_name, files: s.files || [], link: s.link || '', cwLinks: s.cw_links || [] };
+      meta = metaFrom(s);
       adoptServerPhotos(s.files || []);
       closeDialog();
       renderMount();
@@ -430,7 +465,7 @@
   }
 
   // ---- reopening a saved solution -------------------------------------------------------------
-  function openSaved(id) {
+  function openSaved(id, announce) {
     jsonFetch(API + '?action=get&id=' + encodeURIComponent(id)).then(function (r) {
       var a = app();
       if (!r.ok || !a) {
@@ -438,17 +473,179 @@
         return;
       }
       var s = r.solution;
-      var snap = s.state || {};
-      var photos = ((snap.cameraPlan && snap.cameraPlan.photos) || []).map(function (p) {
-        var f = (s.files || []).filter(function (x) { return x.kind === 'camera_photo' && x.ref === p.id; })[0];
-        return { id: p.id, name: p.name, src: f ? fileUrl(f) : '', markers: p.markers || [] };
-      }).filter(function (p) { return p.src; });
-      snap.cameraPlan = { photos: photos };
-      meta = { id: s.id, name: s.name, customerId: s.customer_id, customerName: s.customer_name, files: s.files || [], link: s.link || '', cwLinks: s.cw_links || [] };
+      var snap = withServerPhotos(s.state || {}, s.files || []);
+      meta = metaFrom(s);
       a.loadSolutionSnapshot(snap);
       if (window.CameraPlanWidget) window.CameraPlanWidget.refresh();
       renderMount();
+      if (announce) toast('Opened “' + s.name + '” for ' + s.customer_name + '. Make your changes, then “Update saved solution”.');
     }).catch(function () { toast('Could not reach the server to open that solution.'); });
+  }
+
+  function metaFrom(s) {
+    return { id: s.id, name: s.name, customerId: s.customer_id, customerName: s.customer_name, files: s.files || [], link: s.link || '', cwLinks: s.cw_links || [], revisionCount: s.revision_count || 0, viewingRev: null };
+  }
+  // Camera photos aren't in the saved state (see getSolutionSnapshot) -- point each at its stored file.
+  function withServerPhotos(snap, files) {
+    var photos = ((snap.cameraPlan && snap.cameraPlan.photos) || []).map(function (p) {
+      var f = files.filter(function (x) { return x.kind === 'camera_photo' && x.ref === p.id; })[0];
+      return { id: p.id, name: p.name, src: f ? fileUrl(f) : '', markers: p.markers || [] };
+    }).filter(function (p) { return p.src; });
+    snap.cameraPlan = { photos: photos };
+    return snap;
+  }
+
+  // Server timestamps are UTC "YYYY-MM-DD HH:MM:SS" (SQLite datetime('now')).
+  function fmtWhen(ts) {
+    if (!ts) return '';
+    var d = new Date(String(ts).replace(' ', 'T') + (/[zZ]|[+-]\d\d:?\d\d$/.test(ts) ? '' : 'Z'));
+    if (isNaN(d.getTime())) return String(ts);
+    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) + ', ' + d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  }
+  function money(n) { return '$' + Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  function pfText(pf) {
+    if (!pf) return '';
+    return '<b>' + money(pf.monthly) + '/mo</b>' + pf.members + (pf.members === 1 ? ' member' : ' members') + ' · ' + pf.devices + (pf.devices === 1 ? ' device' : ' devices') +
+      '<br>' + money(pf.per_member) + '/member · ' + money(pf.onboarding) + ' onboarding';
+  }
+  function modalRoot() {
+    var wrap = document.getElementById('ss-modal-root');
+    if (!wrap) { wrap = document.createElement('div'); wrap.id = 'ss-modal-root'; document.body.appendChild(wrap); }
+    return wrap;
+  }
+  function removeModalRoot() {
+    var m = document.getElementById('ss-modal-root');
+    if (m && m.parentNode) m.parentNode.removeChild(m);
+  }
+
+  // ---- Saved Solutions list (Solutions Creator header) -----------------------------------------
+  function renderBrowseMount() {
+    var el = document.getElementById('solution-browse-mount');
+    if (!el) { browseEl = null; return; }
+    if (el === browseEl && el.querySelector('[data-ss="browse"]')) return;
+    browseEl = el;
+    el.innerHTML = '<button type="button" class="ss-btn alt" data-ss="browse" title="Review and revise solutions saved to customers">' +
+      '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:6px"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>Saved Solutions</button>';
+  }
+
+  function openBrowse() {
+    br = { q: '', pfOnly: true, loading: true, rows: [], error: '', seq: 0 };
+    renderBrowse();
+    loadBrowse();
+  }
+  function closeBrowse() { br = null; removeModalRoot(); }
+  var browseTimer = null;
+  function loadBrowse() {
+    if (!br) return;
+    clearTimeout(browseTimer);
+    var mySeq = ++br.seq;
+    br.loading = true;
+    browseTimer = setTimeout(function () {
+      var url = API + '?action=list&sort=updated' + (br.pfOnly ? '&peoplefirst=1' : '') + (br.q.trim() ? '&q=' + encodeURIComponent(br.q.trim()) : '');
+      jsonFetch(url).then(function (r) {
+        if (!br || br.seq !== mySeq) return;
+        br.loading = false;
+        if (r.ok) { br.rows = r.solutions || []; br.error = ''; }
+        else br.error = r._status === 401 ? 'Sign in to Relationships to see saved solutions.' : (r.error || 'Could not load saved solutions.');
+        renderBrowse();
+      }).catch(function () { if (br && br.seq === mySeq) { br.loading = false; br.error = 'Could not reach the server.'; renderBrowse(); } });
+    }, br.q ? 250 : 0);
+    renderBrowse();
+  }
+  function renderBrowse() {
+    if (!br) return;
+    var a = app();
+    var info = a ? a.solutionSaveInfo() : { count: 0 };
+    var h = '<div class="ss-back" data-ss="br-back"><div class="ss-modal wide" role="dialog" aria-modal="true">' +
+      '<div class="ss-h">Saved Solutions</div>' +
+      '<div class="ss-sub">Every solution saved to a customer you can see, most recently changed first. Open one to review it and make changes, then use “Update saved solution”.</div>' +
+      '<div class="ss-tabs"><button type="button" class="ss-tab' + (br.pfOnly ? ' on' : '') + '" data-ss="br-pf">PeopleFirst</button>' +
+      '<button type="button" class="ss-tab' + (br.pfOnly ? '' : ' on') + '" data-ss="br-all">All solutions</button></div>' +
+      '<input class="ss-in" id="ss-br-q" type="text" placeholder="Search by solution, customer, rep or service…" value="' + esc(br.q) + '" autocomplete="off">';
+    if (info.count && !meta.id) h += '<div class="ss-note">The solution open in the Hub now hasn\'t been saved. Opening a saved one replaces it.</div>';
+    else if (info.count && meta.id) h += '<div class="ss-note">Opening another solution replaces <b>' + esc(meta.name) + '</b> in the Hub. Update it first if you\'ve made changes you want to keep.</div>';
+    if (br.error) h += '<div class="ss-err">' + esc(br.error) + '</div>';
+    h += '<div class="ss-list">';
+    if (br.loading && !br.rows.length) h += '<div class="ss-empty">Loading…</div>';
+    else if (!br.rows.length) h += '<div class="ss-empty">' + (br.q ? 'No saved solutions match that search.' : (br.pfOnly ? 'No PeopleFirst solutions have been saved yet.' : 'No solutions have been saved yet.')) + '</div>';
+    else br.rows.forEach(function (s) {
+      var edited = s.updated_at && s.updated_at !== s.created_at;
+      h += '<button type="button" class="ss-item' + (s.id === meta.id ? ' cur' : '') + '" data-ss="br-open" data-id="' + s.id + '">' +
+        '<div class="m"><div class="t">' + esc(s.name) + (s.id === meta.id ? '<span class="ss-pill">open now</span>' : '') + '</div>' +
+          '<div class="d">' + esc(s.customer_name || '') + ' · ' + (edited ? 'updated ' + esc(fmtWhen(s.updated_at)) + ' by ' + esc(s.updated_by_name) : 'saved ' + esc(fmtWhen(s.created_at)) + ' by ' + esc(s.created_by_name)) +
+          (s.revision_count ? ' · ' + (s.revision_count + 1) + ' versions' : '') + '</div>' +
+          (!br.pfOnly && s.pillars && s.pillars.length ? '<div class="d">' + esc(s.pillars.join(', ')) + '</div>' : '') +
+        '</div>' +
+        (s.peoplefirst ? '<div class="pf">' + pfText(s.peoplefirst) + '</div>' : '') +
+        '<div class="go">Open →</div></button>';
+    });
+    h += '</div><div class="ss-foot"><button type="button" class="ss-btn alt" data-ss="br-close">Close</button></div></div></div>';
+    var wrap = modalRoot();
+    var had = document.activeElement && document.activeElement.id === 'ss-br-q', pos = had ? document.activeElement.selectionStart : 0;
+    wrap.innerHTML = h;
+    var inp = document.getElementById('ss-br-q');
+    if (inp && (had || br.seq <= 1)) { inp.focus(); try { inp.setSelectionRange(pos, pos); } catch (e) { /* noop */ } }
+  }
+
+  // ---- version history (Summary screen, while a saved solution is open) --------------------------
+  function openHistory() {
+    if (!meta.id) return;
+    hx = { loading: true, versions: [], error: '', opening: null };
+    renderHistory();
+    jsonFetch(API + '?action=revisions&id=' + meta.id).then(function (r) {
+      if (!hx) return;
+      hx.loading = false;
+      if (r.ok) hx.versions = r.versions || []; else hx.error = r.error || 'Could not load the version history.';
+      renderHistory();
+    }).catch(function () { if (hx) { hx.loading = false; hx.error = 'Could not reach the server.'; renderHistory(); } });
+  }
+  function closeHistory() { hx = null; removeModalRoot(); }
+  function renderHistory() {
+    if (!hx) return;
+    var viewingId = meta.viewingRev ? meta.viewingRev.rev_id : null;
+    var h = '<div class="ss-back" data-ss="hx-back"><div class="ss-modal wide" role="dialog" aria-modal="true">' +
+      '<div class="ss-h">Version history</div>' +
+      '<div class="ss-sub"><b>' + esc(meta.name) + '</b> for ' + esc(meta.customerName) + '. Each “Update saved solution” keeps the version it replaced. Open one to review it; “Restore this version” makes it current. Attached files and camera photos aren\'t versioned.</div>';
+    if (hx.error) h += '<div class="ss-err">' + esc(hx.error) + '</div>';
+    h += '<div class="ss-list">';
+    if (hx.loading) h += '<div class="ss-empty">Loading…</div>';
+    else hx.versions.forEach(function (v) {
+      var isOpen = v.current ? !viewingId : v.rev_id === viewingId;
+      h += '<button type="button" class="ss-item' + (isOpen ? ' cur' : '') + '" data-ss="hx-open" data-rev="' + (v.rev_id || '') + '"' + (hx.opening ? ' disabled' : '') + '>' +
+        '<div class="m"><div class="t">' + (v.current ? 'Current version' : 'Saved ' + esc(fmtWhen(v.saved_at))) + (isOpen ? '<span class="ss-pill">open now</span>' : '') + '</div>' +
+          '<div class="d">' + (v.current ? 'Saved ' + esc(fmtWhen(v.saved_at)) + ' by ' + esc(v.saved_by_name) : 'by ' + esc(v.saved_by_name) + ' · replaced ' + esc(fmtWhen(v.replaced_at)) + (v.replaced_by_name ? ' by ' + esc(v.replaced_by_name) : '')) + '</div>' +
+          (v.name !== meta.name || v.customer_name !== meta.customerName ? '<div class="d">Then: ' + esc(v.name) + (v.customer_name && v.customer_name !== meta.customerName ? ' · ' + esc(v.customer_name) : '') + '</div>' : '') +
+        '</div>' +
+        (v.peoplefirst ? '<div class="pf">' + pfText(v.peoplefirst) + '</div>' : '<div class="pf">Not PeopleFirst</div>') +
+        '<div class="go">' + (hx.opening === (v.rev_id || 'current') ? 'Opening…' : (isOpen ? '' : 'Open →')) + '</div></button>';
+    });
+    if (!hx.loading && hx.versions.length === 1) h += '<div class="ss-empty">No earlier versions yet — one is kept each time this solution is updated.</div>';
+    h += '</div><div class="ss-foot"><button type="button" class="ss-btn alt" data-ss="hx-close">Close</button></div></div></div>';
+    modalRoot().innerHTML = h;
+  }
+  function openVersion(revId) {
+    if (!hx || hx.opening) return;
+    if (!revId) { // the current version
+      if (!meta.viewingRev) { closeHistory(); return; }
+      hx.opening = 'current'; renderHistory();
+      closeHistory();
+      openSaved(meta.id);
+      return;
+    }
+    if (meta.viewingRev && meta.viewingRev.rev_id === revId) { closeHistory(); return; }
+    hx.opening = revId; renderHistory();
+    jsonFetch(API + '?action=revision&id=' + meta.id + '&rev=' + revId).then(function (r) {
+      var a = app();
+      if (!hx) return;
+      if (!r.ok || !a) { hx.opening = null; hx.error = r.error || 'Could not open that version.'; renderHistory(); return; }
+      var v = r.revision;
+      a.loadSolutionSnapshot(withServerPhotos(v.state || {}, meta.files));
+      if (window.CameraPlanWidget) window.CameraPlanWidget.refresh();
+      meta.viewingRev = { rev_id: v.rev_id, saved_at: v.saved_at, saved_by_name: v.saved_by_name };
+      closeHistory();
+      renderMount();
+      toast('Opened the version saved ' + fmtWhen(v.saved_at) + '. “Restore this version” makes it current.');
+    }).catch(function () { if (hx) { hx.opening = null; hx.error = 'Could not reach the server.'; renderHistory(); } });
   }
 
   // ---- events ---------------------------------------------------------------------------------
@@ -456,6 +653,16 @@
     var t = e.target.closest ? e.target.closest('[data-ss]') : null;
     if (!t) return;
     var act = t.getAttribute('data-ss');
+    if (act === 'browse') { openBrowse(); return; }
+    if (act === 'br-back') { if (e.target === t) closeBrowse(); return; }
+    if (act === 'br-close') { closeBrowse(); return; }
+    if (act === 'br-pf' || act === 'br-all') { if (br) { br.pfOnly = act === 'br-pf'; br.rows = []; loadBrowse(); } return; }
+    if (act === 'br-open') { var oid = parseInt(t.getAttribute('data-id'), 10); closeBrowse(); openSaved(oid, true); return; }
+    if (act === 'history') { openHistory(); return; }
+    if (act === 'hx-back') { if (e.target === t && hx && !hx.opening) closeHistory(); return; }
+    if (act === 'hx-close') { if (hx && !hx.opening) closeHistory(); return; }
+    if (act === 'hx-open') { openVersion(parseInt(t.getAttribute('data-rev') || '0', 10) || 0); return; }
+    if (act === 'back-to-current') { if (meta.id) openSaved(meta.id); return; }
     if (act === 'copy-link') { copyLink(); return; }
     if (act === 'open-link') { openLinkDialog(); return; }
     if (act === 'lk-back') { if (e.target === t && lk && !lk.busy) closeLink(); return; }
@@ -475,6 +682,7 @@
   });
   document.addEventListener('input', function (e) {
     if (lk && e.target.id === 'ss-lk-q') { lk.q = e.target.value; renderLink(); return; }
+    if (br && e.target.id === 'ss-br-q') { br.q = e.target.value; loadBrowse(); return; }
     if (!dlg) return;
     if (e.target.id === 'ss-cust') { dlg.query = e.target.value; dlg.error = ''; searchCustomers(dlg.query); }
     else if (e.target.id === 'ss-name') { dlg.name = e.target.value; }
@@ -497,6 +705,8 @@
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape' && dlg && !dlg.busy) closeDialog();
     if (e.key === 'Escape' && lk && !lk.busy) closeLink();
+    if (e.key === 'Escape' && br) closeBrowse();
+    if (e.key === 'Escape' && hx && !hx.opening) closeHistory();
   });
 
   // ---- boot -----------------------------------------------------------------------------------
