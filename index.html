@@ -592,10 +592,12 @@ document.documentElement.setAttribute('data-theme', 'light');
                 </div>
               </sc-if>
 
-              <div style="margin-top:28px;font-size:12.5px;font-weight:700;color:var(--cbt-text-on-dark-primary);text-transform:uppercase;letter-spacing:.05em;">Hardware — Provided Firewall</div>
+              <div style="margin-top:28px;font-size:12.5px;font-weight:700;color:var(--cbt-text-on-dark-primary);text-transform:uppercase;letter-spacing:.05em;">Hardware — Provided Firewalls</div>
+              <div style="margin-top:4px;font-size:12.5px;color:var(--cbt-text-on-light-muted);">Use + and − to set how many of each model the customer needs.</div>
               <div style="margin-top:14px;display:flex;flex-direction:column;gap:8px;">
+                <!-- 2026-12-11: a quantity per model (managedIT.firewalls) instead of one toggle. -->
                 <sc-for list="{{managedItVM.miFirewalls}}" as="fw" hint-placeholder-count="3">
-                  <div data-on-click="{{fw.onClick}}" style="{{fw.cardStyle}}">
+                  <div style="{{fw.cardStyle}}">
                     <div style="display:flex;align-items:center;gap:12px;min-width:0;">
                       <sc-if value="{{fw.hasImage}}" hint-placeholder-val="{{false}}">
                         <img data-on-click="{{fw.onImageClick}}" src="{{fw.image}}" alt="{{fw.label}}" style="width:36px;height:36px;object-fit:contain;border-radius:6px;background:white;flex:0 0 auto;cursor:pointer;" />
@@ -605,9 +607,17 @@ document.documentElement.setAttribute('data-theme', 'light');
                         <sc-if value="{{fw.hasSpecText}}" hint-placeholder-val="{{false}}">
                           <div style="margin-top:2px;font-size:10.5px;font-weight:500;line-height:1.4;color:{{fw.specColor}};">{{fw.specText}}</div>
                         </sc-if>
+                        <div style="margin-top:3px;font-size:12px;font-weight:600;color:{{fw.rateColor}};">{{fw.rate}}</div>
+                        <sc-if value="{{fw.hasSubtotal}}" hint-placeholder-val="{{false}}">
+                          <div style="margin-top:1px;font-size:12px;font-weight:700;color:{{fw.titleColor}};">{{fw.subtotalText}} total</div>
+                        </sc-if>
                       </div>
                     </div>
-                    <div style="font-size:13px;font-weight:600;color:{{fw.rateColor}};flex:0 0 auto;padding-left:10px;">{{fw.rate}}</div>
+                    <div style="display:flex;align-items:center;gap:12px;flex:0 0 auto;padding-left:10px;">
+                      <button data-on-click="{{fw.onDec}}" aria-label="Remove one" style="{{fw.decStyle}}">−</button>
+                      <div style="min-width:22px;text-align:center;font-size:15px;font-weight:700;color:{{fw.qtyColor}};">{{fw.qty}}</div>
+                      <button data-on-click="{{fw.onInc}}" aria-label="Add one" style="{{fw.incStyle}}">+</button>
+                    </div>
                   </div>
                 </sc-for>
               </div>
@@ -2161,7 +2171,7 @@ document.documentElement.setAttribute('data-theme', 'light');
 </script>
 
 <script src="assets/clyde/clyde-season.js?v=1"></script>
-<script src="app.js?v=cb5"></script>
+<script src="app.js?v=cb6"></script>
 <script src="camera-plan.js?v=3"></script>
 <script src="solution-save.js?v=7"></script>
 <script src="runtime.js?v=62c06d5"></script>

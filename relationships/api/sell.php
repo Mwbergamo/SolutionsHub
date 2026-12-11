@@ -240,7 +240,7 @@ function relationships_sell_resolve_primary_contact(int $cwCompanyId): ?array
  * entry below by 'part' against EVERY item sharing that part number (some parts appear on more
  * than one line -- see "Known duplicate parts" below), and PATCHes each matched item's quantity --
  * it never creates a new item. Each $state source field is read directly off state.managedIT
- * (devices/addons/members/firewallSku), not the aggregated dollar totals in managedITNums, since
+ * (devices/addons/members/firewalls), not the aggregated dollar totals in managedITNums, since
  * the whole point of this catalog is to let Sell's own catalog pricing do the math per real part,
  * not a hand-computed lump sum.
  *
@@ -377,18 +377,32 @@ function relationships_sell_build_line_items(string $kind, array $state): array
         $items[] = ['part' => 'CBT-DTBK', 'quantity' => (int) $addons['veeamWsBackup']];
     }
 
-    // Provided Firewall hardware -- one unit, matched by Clyde's own FIREWALL_MODELS[].sku, which
-    // IS the Sell manufacturerPartNumber directly (PE-T125/PE-T145/PE-M290/PE-T185/PE-M295/
-    // PE-M390 -- see app.js FIREWALL_MODELS). Michael, 2026-10-20: "Provided firewalls should
-    // match the Hardware — Provided Firewall 1 for 1 in the Sell quote... where CBT125 is the
-    // CBT125 in Sell as well." mi.firewallSku is a single toggle (one model per solution, qty
-    // always 1 when set), not a per-device count. NOTE: the live "PeopleFirst Support Solution"
-    // template is only pre-loaded with 4 of the 6 models (PE-T125, PE-M290, PE-T185, PE-M295) as
-    // of 2026-10-20 -- PE-T145 (CBT145) and PE-M390 (CBM390) aren't on it yet, so selecting either
-    // of those will surface in unmatched_parts rather than silently failing.
-    $firewallSku = trim((string) ($mi['firewallSku'] ?? ''));
-    if ($firewallSku !== '') {
-        $items[] = ['part' => $firewallSku, 'quantity' => 1];
+    // Provided Firewall hardware, matched by Clyde's own FIREWALL_MODELS[].sku, which IS the Sell
+    // manufacturerPartNumber directly (PE-T125/PE-T145/PE-M290/PE-T185/PE-M295/PE-M390/PE-M590 -- see
+    // app.js FIREWALL_MODELS). Michael, 2026-10-20: "Provided firewalls should match the Hardware --
+    // Provided Firewall 1 for 1 in the Sell quote... where CBT125 is the CBT125 in Sell as well."
+    // 2026-12-11: a solution can now carry several models, each with a quantity (mi.firewalls =
+    // { sku: qty }); solutions saved before that have only mi.firewallSku (one model, qty 1). NOTE: the
+    // live "PeopleFirst Support Solution" template is only pre-loaded with some models (PE-T125, PE-M290,
+    // PE-T185, PE-M295 as of 2026-10-20) -- any other model surfaces in unmatched_parts rather than
+    // silently failing.
+    $firewallQtys = [];
+    if (is_array($mi['firewalls'] ?? null)) {
+        foreach ($mi['firewalls'] as $sku => $qty) {
+            $sku = trim((string) $sku);
+            $qty = (int) $qty;
+            if ($sku !== '' && $qty > 0) {
+                $firewallQtys[$sku] = min($qty, 99);
+            }
+        }
+    } else {
+        $legacySku = trim((string) ($mi['firewallSku'] ?? ''));
+        if ($legacySku !== '') {
+            $firewallQtys[$legacySku] = 1;
+        }
+    }
+    foreach ($firewallQtys as $sku => $qty) {
+        $items[] = ['part' => (string) $sku, 'quantity' => $qty];
     }
 
     // "Included Support for Members" tab -- a $0 PeopleFirst-membership mirror of the paid

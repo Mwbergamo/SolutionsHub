@@ -1344,6 +1344,29 @@ var FIREWALL_MODELS = [
   { sku: 'PE-M590', label: 'CBM590 (Advanced Security)', rate: 1104, image: 'assets/products/firewall-large.png', specText: '6,000,000 max connections · 301–500 users · 6.8 Gbps VPN throughput' }
 ];
 
+// Provided firewalls on a Managed IT / PeopleFirst solution (2026-12-11, per Michael: "select
+// multiple provided firewalls ... qty and model"). managedIT.firewalls is { sku: qty }. Solutions
+// saved before this only have managedIT.firewallSku (one model, qty 1) -- read as { sku: 1 } here,
+// and converted the first time the rep edits Managed IT (cloneManagedIT()).
+function miFirewallQtys(mi) {
+  var out = {};
+  if (mi && mi.firewalls && typeof mi.firewalls === 'object') {
+    Object.keys(mi.firewalls).forEach(function (sku) {
+      var q = parseInt(mi.firewalls[sku], 10) || 0;
+      if (q > 0) out[sku] = q;
+    });
+  } else if (mi && mi.firewallSku) {
+    out[mi.firewallSku] = 1;
+  }
+  return out;
+}
+// "2 × CBT125, 1 × CBM290", in FIREWALL_MODELS order; '' when none.
+function miFirewallText(mi) {
+  var q = miFirewallQtys(mi);
+  return FIREWALL_MODELS.filter(function (f) { return q[f.sku]; })
+    .map(function (f) { return q[f.sku] + ' × ' + f.label; }).join(', ');
+}
+
 // Provided Licenses (IT Services) extras that aren't in Sherweb -- added 2026-12-07 per Michael.
 // BitTitan: email migration tool, sold per mailbox, one-time; moves POP3/IMAP mailboxes into
 // Microsoft 365 from the user's local mailbox. $15 per mailbox, $12 our cost.
@@ -1391,7 +1414,8 @@ class Component extends DCLogic {
         devices: { workstation: 0, server: 0, firewall: 0, mdm: 0, switch: 0, wap: 0, camera: 0, phone: 0, printer: 0, network: 0 },
         members: 0,
         hourlyRate: 180,
-        firewallSku: null,
+        firewallSku: null, // legacy single model -- see miFirewallQtys()
+        firewalls: {}, // { sku: qty }
         addons: { cyberSecPro: 0, duoMfa: 0, duoFob: 0, m365Backup: 0, riskScan: 0, veeamWsBackup: 0, veeamSrvBackup: 0, offsiteStorage: 0, m365SupportPerson: 0 },
         alaCarteSoftware: { sentinelone: 0, patch: 0, remoteWs: 0, remoteSrv: 0 },
         travelCoverage: 'included',
@@ -2547,7 +2571,8 @@ class Component extends DCLogic {
       devices: Object.assign({}, mi.devices),
       members: mi.members,
       hourlyRate: mi.hourlyRate,
-      firewallSku: mi.firewallSku,
+      firewallSku: null,
+      firewalls: miFirewallQtys(mi),
       addons: Object.assign({}, mi.addons),
       alaCarteSoftware: Object.assign({}, mi.alaCarteSoftware),
       travelCoverage: mi.travelCoverage,
@@ -2716,9 +2741,12 @@ class Component extends DCLogic {
     this.setState({ managedIT: mi });
   }
 
-  miSelectFirewall(sku) {
+  miIncFirewall(sku, delta) {
     var mi = this.cloneManagedIT();
-    mi.firewallSku = (mi.firewallSku === sku) ? null : sku;
+    var next = (mi.firewalls[sku] || 0) + delta;
+    if (next < 0) next = 0;
+    if (next > 99) next = 99;
+    if (next) mi.firewalls[sku] = next; else delete mi.firewalls[sku];
     this.setState({ managedIT: mi });
   }
 
@@ -2971,10 +2999,8 @@ class Component extends DCLogic {
     OPTIONAL_ADDONS.forEach(function (a) { softwareMonthly += (addons[a.id] || 0) * a.rate; });
 
     var hardwareMonthly = 0;
-    if (mi.firewallSku) {
-      var fw = FIREWALL_MODELS.find(function (f) { return f.sku === mi.firewallSku; });
-      if (fw) hardwareMonthly = fw.rate;
-    }
+    var fwQtys = miFirewallQtys(mi);
+    FIREWALL_MODELS.forEach(function (f) { hardwareMonthly += (fwQtys[f.sku] || 0) * f.rate; });
 
     var onboardingTotal = 0;
     DEVICE_TYPES.forEach(function (dt) { onboardingTotal += (d[dt.id] || 0) * dt.onboardFee; });
@@ -3015,7 +3041,8 @@ class Component extends DCLogic {
     var supportPiece = mi.approach === 'peoplefirst'
       ? ('$' + nums.perMemberPrice.toFixed(2) + '/member/mo')
       : ('$' + nums.supportMonthly.toFixed(2) + '/mo support');
-    var detail = 'Software $' + nums.softwareMonthly.toFixed(2) + '/mo · Hardware $' + nums.hardwareMonthly.toFixed(2) + '/mo · ' + supportPiece + ' · $' + nums.onboardingTotal.toFixed(2) + ' onboarding';
+    var fwText = miFirewallText(mi);
+    var detail = 'Software $' + nums.softwareMonthly.toFixed(2) + '/mo · Hardware $' + nums.hardwareMonthly.toFixed(2) + '/mo' + (fwText ? ' (' + fwText + ')' : '') + ' · ' + supportPiece + ' · $' + nums.onboardingTotal.toFixed(2) + ' onboarding';
     var sel = Object.assign({}, this.state.selections);
     sel[svc.id] = {
       pillarId: pillarObj.id, pillarName: pillarObj.name, serviceName: svc.name,
@@ -3879,18 +3906,27 @@ class Component extends DCLogic {
         };
       });
 
+      var miFwQtys = miFirewallQtys(mi);
       var miFirewalls = FIREWALL_MODELS.map(function (fw) {
-        var selected = mi.firewallSku === fw.sku;
+        var qty = miFwQtys[fw.sku] || 0;
+        var selected = qty > 0;
         return {
-          sku: fw.sku, label: fw.label, rate: '$' + fw.rate.toFixed(0) + '/mo', selected: selected,
-          cardStyle: 'border-radius:12px;padding:14px 16px;cursor:pointer;display:flex;align-items:center;justify-content:space-between;' + (selected ? ('background:' + accentColor + ';') : 'background:oklch(0.98 0.006 255);'),
+          sku: fw.sku, label: fw.label, selected: selected,
+          rate: '$' + fw.rate.toFixed(0) + '/mo each',
+          qty: qty,
+          hasSubtotal: qty > 1, subtotalText: '$' + (qty * fw.rate).toFixed(0) + '/mo',
+          qtyColor: selected ? '#ffffff' : 'var(--cbt-text-on-dark-primary)',
+          decStyle: 'width:30px;height:30px;border-radius:999px;border:none;font-size:17px;font-weight:700;line-height:1;' + (selected ? 'background:rgba(255,255,255,0.22);color:#ffffff;cursor:pointer;' : 'background:var(--cbt-bg-control-3);color:var(--cbt-text-on-dark-primary);cursor:default;opacity:.5;'),
+          incStyle: 'width:30px;height:30px;border-radius:999px;border:none;font-size:17px;font-weight:700;line-height:1;cursor:pointer;' + (selected ? 'background:#ffffff;color:' + accentColor + ';' : 'background:' + accentColor + ';color:#ffffff;'),
+          onInc: function () { self.miIncFirewall(fw.sku, 1); },
+          onDec: function () { self.miIncFirewall(fw.sku, -1); },
+          cardStyle: 'border-radius:12px;padding:14px 16px;display:flex;align-items:center;justify-content:space-between;' + (selected ? ('background:' + accentColor + ';') : 'background:oklch(0.98 0.006 255);'),
           titleColor: selected ? '#ffffff' : '#1b2338',
           rateColor: selected ? 'oklch(0.95 0.01 255)' : '#6b7288',
           hasSpecText: !!fw.specText, specText: fw.specText || '',
           specColor: selected ? 'oklch(0.92 0.02 255)' : '#848aa0',
           hasImage: !!fw.image, image: fw.image || '',
-          onImageClick: fw.image ? function (e) { if (e && e.stopPropagation) e.stopPropagation(); self.openImagePreview(fw.image, fw.label); } : null,
-          onClick: function () { self.miSelectFirewall(fw.sku); }
+          onImageClick: fw.image ? function (e) { if (e && e.stopPropagation) e.stopPropagation(); self.openImagePreview(fw.image, fw.label); } : null
         };
       });
 
@@ -4864,7 +4900,7 @@ class Component extends DCLogic {
       var co = this.state.checkout;
       var miC = this.state.managedIT;
       var numsC = this.computeManagedIT();
-      var fwC = miC.firewallSku ? FIREWALL_MODELS.find(function (f) { return f.sku === miC.firewallSku; }) : null;
+      var fwTextC = miFirewallText(miC);
       var todayD = new Date();
       var dateTextC = (todayD.getMonth() + 1) + '/' + todayD.getDate() + '/' + todayD.getFullYear();
       var travelIsIncludedC = miC.travelCoverage !== 'chargeable';
@@ -4899,7 +4935,7 @@ class Component extends DCLogic {
         { labelText: 'Required Software', amountText: '$' + numsC.softwareMonthly.toFixed(2) }
       ];
       if (numsC.hardwareMonthly > 0) {
-        newSolutionLines.push({ labelText: fwC ? ('Required Hardware — ' + fwC.label) : 'Required Hardware', amountText: '$' + numsC.hardwareMonthly.toFixed(2) });
+        newSolutionLines.push({ labelText: fwTextC ? ('Required Hardware — ' + fwTextC) : 'Required Hardware', amountText: '$' + numsC.hardwareMonthly.toFixed(2) });
       }
 
       var totalItemCount = 0;
@@ -5016,7 +5052,7 @@ class Component extends DCLogic {
         softwareMonthlyText: '$' + numsC.softwareMonthly.toFixed(2) + ' / mo',
         hasHardware: numsC.hardwareMonthly > 0,
         hardwareMonthlyText: numsC.hardwareMonthly > 0 ? ('$' + numsC.hardwareMonthly.toFixed(2) + ' / mo') : 'No provided firewall selected yet',
-        firewallLabel: fwC ? fwC.label : '',
+        firewallLabel: fwTextC,
         onboardingTotalText: '$' + numsC.onboardingTotal.toFixed(2) + ' (one-time)',
         hasOnboardingDiscount: numsC.onboardingDiscountPct > 0,
         onboardingDiscountText: numsC.onboardingDiscountPct + '% existing-customer discount applied (was $' + numsC.onboardingBeforeDiscount.toFixed(2) + ')',
