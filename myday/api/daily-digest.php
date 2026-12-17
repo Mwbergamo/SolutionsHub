@@ -10,6 +10,11 @@
  *   GET  ?action=preview&rep=Jake+Bradshaw -> that rep's email, exactly as they'd get it
  *   GET  ?action=status                  -> JSON: recipients + today's send log
  *   POST ?action=send_test&rep=NAME      -> emails that rep's version to the signed-in admin only
+ *   POST ?action=send_all  { resend: bool }
+ *        -> { ok, today, sent, skipped, failed, results: [{name, email, kind, status, subject, error}] }
+ *        Michael's "Send Briefing" button in Relationships (added 2026-12-17): sends today's digest to
+ *        everyone now, same as the morning cron. People who already got today's are skipped unless
+ *        resend is true. Works on weekends too (the cron skips them; a manual send is deliberate).
  *
  * The real sends happen in daily-digest-cron.php.
  */
@@ -86,17 +91,26 @@ try {
             exit;
         }
         $mail = daily_digest_email_for($data, $name);
-        $config = require __DIR__ . '/../../mail/mail-config.php';
-        require_once __DIR__ . '/../../mail/graph-mailer.php';
-        $mailer = new GraphMailer(
-            tenantId: (string) $config['tenant_id'],
-            clientId: (string) $config['client_id'],
-            clientSecret: (string) $config['client_secret'],
-            senderUserId: (string) $config['sender'],
-        );
+        [$mailer, $fromName] = daily_digest_mailer();
         $subject = '[Test: ' . $name . '] ' . str_replace(["\r", "\n"], ' ', $mail['subject']);
-        $mailer->send($email, $subject, $mail['html'], null, (string) ($config['from_name'] ?? 'Solutions Hub'), true);
+        $mailer->send($email, $subject, $mail['html'], null, $fromName, true);
         echo json_encode(['ok' => true, 'sent_to' => $email, 'subject' => $subject]);
+        exit;
+    }
+
+    if ($action === 'send_all') {
+        if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+            http_response_code(405);
+            echo json_encode(['ok' => false, 'error' => 'Method not allowed.']);
+            exit;
+        }
+        $body = json_decode((string) file_get_contents('php://input'), true);
+        $resend = is_array($body) && !empty($body['resend']);
+        set_time_limit(300);
+        $data = daily_digest_build($pdo);
+        [$mailer, $fromName] = daily_digest_mailer();
+        $res = daily_digest_send_all($pdo, $data, $mailer, $fromName, ['force' => $resend]);
+        echo json_encode(['ok' => true, 'today' => $data['today']] + $res);
         exit;
     }
 

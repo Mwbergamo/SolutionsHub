@@ -67,69 +67,33 @@ $data = daily_digest_build($pdo, $today);
 $mailer = null;
 $fromName = 'Clyde';
 if (!$dryRun) {
-    $configPath = __DIR__ . '/../../mail/mail-config.php';
-    if (!is_file($configPath)) {
-        fwrite(STDERR, "Mail is not configured on this server (mail/mail-config.php is missing).\n");
+    try {
+        [$mailer, $fromName] = daily_digest_mailer();
+    } catch (Throwable $e) {
+        fwrite(STDERR, $e->getMessage() . "\n");
         exit(1);
     }
-    $config = require $configPath;
-    require_once __DIR__ . '/../../mail/graph-mailer.php';
-    $mailer = new GraphMailer(
-        tenantId: (string) $config['tenant_id'],
-        clientId: (string) $config['client_id'],
-        clientSecret: (string) $config['client_secret'],
-        senderUserId: (string) $config['sender'],
-    );
-    $fromName = (string) ($config['from_name'] ?? 'Solutions Hub');
 }
 
-$already = $pdo->prepare("SELECT 1 FROM daily_digest_log WHERE digest_date = :d AND lower(recipient_email) = :e AND status = 'sent'");
-$log = $pdo->prepare(
-    'INSERT INTO daily_digest_log (digest_date, recipient_email, recipient_name, kind, status, error, subject, sent_at)
-     VALUES (:d, :e, :n, :k, :s, :err, :subj, datetime(\'now\'))
-     ON CONFLICT(digest_date, recipient_email) DO UPDATE SET
-       recipient_name = excluded.recipient_name, kind = excluded.kind, status = excluded.status,
-       error = excluded.error, subject = excluded.subject, sent_at = excluded.sent_at'
-);
-
-$sent = 0;
-$skipped = 0;
-$failed = 0;
-foreach ($data['recipients'] as $name => $r) {
-    $email = strtolower($r['email']);
-    if ($only !== [] && !in_array($email, $only, true)) {
-        continue;
-    }
-    $kind = $r['oversight'] ? 'oversight' : 'rep';
-    if (!$force && $redirectTo === null && !$dryRun) {
-        $already->execute([':d' => $today, ':e' => $email]);
-        if ($already->fetchColumn()) {
-            echo "  skip  $name <$email> (already sent today)\n";
-            $skipped++;
-            continue;
+$res = daily_digest_send_all($pdo, $data, $mailer, $fromName, [
+    'dry_run' => $dryRun,
+    'force' => $force,
+    'only' => $only,
+    'to' => $redirectTo,
+    'on_line' => static function (string $status, string $name, string $email, string $kind, string $detail): void {
+        $line = match ($status) {
+            'sent' => "  sent  [$kind] $name <$email>: $detail",
+            'skipped' => "  skip  $name <$email> (already sent today)",
+            'dry_run' => "  would send [$kind] to $name <$email>: $detail",
+            default => "  FAIL  $name <$email>: $detail",
+        };
+        if ($status === 'failed') {
+            fwrite(STDERR, $line . "\n");
+        } else {
+            echo $line . "\n";
         }
-    }
-    try {
-        $mail = daily_digest_email_for($data, $name);
-        $subject = str_replace(["\r", "\n"], ' ', $mail['subject']);
-        if ($dryRun) {
-            echo "  would send [$kind] to $name <$email>: $subject\n";
-            continue;
-        }
-        $mailer->send($redirectTo ?? $r['email'], $subject, $mail['html'], null, $fromName, true);
-        if ($redirectTo === null) {
-            $log->execute([':d' => $today, ':e' => $email, ':n' => $name, ':k' => $kind, ':s' => 'sent', ':err' => null, ':subj' => $subject]);
-        }
-        echo "  sent  [$kind] $name <" . ($redirectTo ?? $email) . ">: $subject\n";
-        $sent++;
-    } catch (Throwable $e) {
-        $failed++;
-        fwrite(STDERR, "  FAIL  $name <$email>: " . $e->getMessage() . "\n");
-        if ($redirectTo === null && !$dryRun) {
-            $log->execute([':d' => $today, ':e' => $email, ':n' => $name, ':k' => $kind, ':s' => 'failed', ':err' => mb_substr($e->getMessage(), 0, 1000), ':subj' => null]);
-        }
-    }
-}
-
-echo "[" . date('c') . "] Done. $sent sent, $skipped already sent, $failed failed.\n";
+    },
+]);
+$failed = $res['failed'];
+echo "[" . date('c') . "] Done. {$res['sent']} sent, {$res['skipped']} already sent, $failed failed.\n";
 exit($failed > 0 ? 1 : 0);

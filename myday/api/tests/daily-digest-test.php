@@ -164,6 +164,38 @@ $pdo->exec("UPDATE general_todos SET description = '<script>x</script> & co' WHE
 $html = daily_digest_email_for(daily_digest_build($pdo, $today), 'Claire Hayden')['html'];
 check('to-do text is escaped', [str_contains($html, '<script>x'), str_contains($html, '&lt;script&gt;x&lt;/script&gt; &amp; co')], [false, true]);
 
+// Sending (shared by the cron and the Send Briefing button)
+class FakeMailer
+{
+    public array $sent = [];
+    public ?string $failFor = null;
+    public function send(string $to, string $subject, string $body, ?string $bcc = null, ?string $from = null, bool $isHtml = false): void
+    {
+        if ($this->failFor !== null && strcasecmp($to, $this->failFor) === 0) {
+            throw new RuntimeException('Graph said no');
+        }
+        $this->sent[] = [$to, $subject, $isHtml];
+    }
+}
+$data = daily_digest_build($pdo, $today);
+$mailer = new FakeMailer();
+$mailer->failFor = 'Wdrew@codebluetechnology.com';
+$r = daily_digest_send_all($pdo, $data, $mailer, 'Solutions Hub');
+check('first send: everyone but the failure', [$r['sent'], $r['skipped'], $r['failed']], [6, 0, 1]);
+check('HTML emails to the roster addresses', [count($mailer->sent), $mailer->sent[0][2]], [6, true]);
+check('Michael got the team version', in_array(['Mbergamo@codebluetechnology.com', $team['subject'], true], $mailer->sent, true), true);
+$mailer->failFor = null;
+$r = daily_digest_send_all($pdo, $data, $mailer, 'Solutions Hub');
+check('second send only retries the failure', [$r['sent'], $r['skipped'], $r['failed'], end($mailer->sent)[0]], [1, 6, 0, 'Wdrew@codebluetechnology.com']);
+$r = daily_digest_send_all($pdo, $data, $mailer, 'Solutions Hub', ['force' => true]);
+check('resend reaches everyone again', [$r['sent'], $r['skipped']], [7, 0]);
+$before = count($mailer->sent);
+$r = daily_digest_send_all($pdo, $data, null, 'x', ['dry_run' => true]);
+check('dry run sends nothing', [count($mailer->sent) - $before, $r['results'][0]['status']], [0, 'dry_run']);
+$r = daily_digest_send_all($pdo, $data, $mailer, 'x', ['to' => 'me@x.com', 'only' => ['jbradshaw@codebluetechnology.com']]);
+check('--to + --only: one email, redirected', [$r['sent'], end($mailer->sent)[0]], [1, 'me@x.com']);
+check('log has one row per recipient', (int) $pdo->query("SELECT COUNT(*) FROM daily_digest_log WHERE digest_date = '$today' AND status = 'sent'")->fetchColumn(), 7);
+
 file_put_contents(sys_get_temp_dir() . '/daily-digest-rep.html', $rep['html']);
 file_put_contents(sys_get_temp_dir() . '/daily-digest-team.html', $team['html']);
 

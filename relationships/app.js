@@ -521,6 +521,10 @@
     // Opened from a Daily Digest email link (?add_to_outlook=general:5): the to-do shown in a
     // stand-alone picker over whatever screen loads. { todo, added: event|null, error }.
     todoCalModal: null,
+    // "Send Briefing" (added 2026-12-17, territory admins only -- Michael): sends today's Daily Digest
+    // email to everyone now (../myday/api/daily-digest.php?action=send_all). null = dialog closed, else
+    // { status: {today, recipients, log}|null, loading, sending, resend, result, error }.
+    briefing: null,
 
     // Risk-scan file uploads (api/risk-scans.php) -- added 2026-09-23 per
     // Michael: a service team member uploads a customer's risk-scan zip
@@ -4660,7 +4664,7 @@
     // backstop for every other action that still re-renders the whole page
     // (sorting, filtering, grouping, etc.) while the list is scrolled.
     var overviewScroll = captureOverviewListScroll();
-    root.innerHTML = topbarHtml() + '<div class="main">' + mainHtml() + '</div>' + todoCalModalHtml();
+    root.innerHTML = topbarHtml() + '<div class="main">' + mainHtml() + '</div>' + todoCalModalHtml() + briefingModalHtml();
     bindEvents();
     // Re-render the "Add to Favorites" star button(s) (favorites.js, added
     // 2026-10-15) -- root.innerHTML just wiped out whatever it rendered
@@ -4805,6 +4809,9 @@
           back +
         '</div>' +
         '<div class="topbar-right">' +
+          (state.user.is_territory_admin
+            ? '<button class="nav-btn briefing-btn" type="button" data-action="briefing-open" title="Send today’s Daily Digest email to everyone now">Send Briefing</button>'
+            : '') +
           '<span>' + escapeHtml(state.user.name) + '</span>' +
           '<button class="signout-btn" data-action="signout" type="button">Sign Out</button>' +
         '</div>' +
@@ -7229,6 +7236,115 @@
         (t ? '<div class="todo-cal-modal-desc">' + escapeHtml(t.description) + '</div>' +
              '<div class="todo-cal-modal-meta">' + escapeHtml(t.customer_name) + (t.meeting_subject ? ' · “' + escapeHtml(t.meeting_subject) + '”' : '') + (t.due_date ? ' · Due ' + escapeHtml(fmtOutgrowDate(t.due_date)) : '') + '</div>' : '') +
         inner +
+      '</div>' +
+    '</div>';
+  }
+
+  // ---- "Send Briefing" (Michael only) -- the Daily Digest email, sent by hand ----
+  // Same send as the weekday-morning cron (myday/api/daily-digest-cron.php). By default it skips anyone
+  // who already got today's, so pressing it after the cron ran only reaches people the cron missed;
+  // "Resend" sends to everyone again.
+
+  var BRIEFING_API = '../myday/api/daily-digest.php';
+
+  function openBriefing() {
+    state.briefing = { status: null, loading: true, sending: false, resend: false, result: null, error: null };
+    render();
+    apiGet(BRIEFING_API + '?action=status').then(function (r) {
+      if (!state.briefing) return;
+      state.briefing.loading = false;
+      if (!r.data || !r.data.ok) {
+        state.briefing.error = (r.data && r.data.error) || 'Couldn’t load today’s briefing status.';
+      } else {
+        state.briefing.status = r.data;
+      }
+      render();
+    }).catch(function () {
+      if (!state.briefing) return;
+      state.briefing.loading = false;
+      state.briefing.error = 'Couldn’t reach the server.';
+      render();
+    });
+  }
+
+  function sendBriefing() {
+    var b = state.briefing;
+    if (!b || b.sending) return;
+    b.sending = true;
+    b.error = null;
+    render();
+    apiPost(BRIEFING_API + '?action=send_all', { resend: !!b.resend }).then(function (r) {
+      if (!state.briefing) return;
+      state.briefing.sending = false;
+      if (!r.data || !r.data.ok) {
+        state.briefing.error = (r.data && r.data.error) || 'The briefing didn’t send.';
+      } else {
+        state.briefing.result = r.data;
+      }
+      render();
+    }).catch(function () {
+      if (!state.briefing) return;
+      state.briefing.sending = false;
+      state.briefing.error = 'Couldn’t reach the server. Some emails may have gone out; open this again to see who got one.';
+      render();
+    });
+  }
+
+  function briefingModalHtml() {
+    var b = state.briefing;
+    if (!b) return '';
+    var body = '';
+    if (b.result) {
+      var res = b.result;
+      var failed = res.results.filter(function (x) { return x.status === 'failed'; });
+      body += '<div class="briefing-summary">' +
+        (res.sent ? 'Sent to ' + res.sent + (res.sent === 1 ? ' person' : ' people') + '.' : 'Nothing new was sent.') +
+        (res.skipped ? ' Skipped ' + res.skipped + ' who already had today’s.' : '') + '</div>';
+      body += '<ul class="briefing-list">' + res.results.map(function (x) {
+        var label = x.status === 'sent' ? 'Sent' : (x.status === 'skipped' ? 'Already had it' : 'Failed');
+        return '<li class="briefing-row ' + x.status + '"><span>' + escapeHtml(x.name) + (x.kind === 'oversight' ? ' <em>(team version)</em>' : '') + '</span>' +
+          '<span class="briefing-state">' + label + '</span>' +
+          (x.error ? '<div class="briefing-error-line">' + escapeHtml(x.error) + '</div>' : '') + '</li>';
+      }).join('') + '</ul>';
+      if (failed.length) {
+        body += '<div class="todo-cal-pop-error">' + failed.length + ' didn’t send. Press Send again to retry just those.</div>';
+      }
+      body += '<div class="todo-cal-pop-actions">' +
+        (failed.length ? '<button type="button" class="vendor-field-btn primary small" data-action="briefing-retry">Send again</button>' : '') +
+        '<button type="button" class="vendor-field-btn ' + (failed.length ? 'secondary' : 'primary') + ' small" data-action="briefing-close">Done</button></div>';
+    } else if (b.loading) {
+      body += '<div class="loading">Loading…</div>';
+    } else {
+      var st = b.status || { recipients: [], log: [], today: '' };
+      var sentToday = {};
+      (st.log || []).forEach(function (l) { if (l.status === 'sent') sentToday[String(l.recipient_email).toLowerCase()] = l; });
+      var total = (st.recipients || []).length;
+      var already = (st.recipients || []).filter(function (r) { return sentToday[String(r.email).toLowerCase()]; }).length;
+      body += '<div class="briefing-summary">' +
+        (already === 0 ? 'Today’s briefing hasn’t gone out yet.' : 'Already sent today to ' + already + ' of ' + total + '.') + '</div>';
+      body += '<ul class="briefing-list">' + (st.recipients || []).map(function (r) {
+        var got = sentToday[String(r.email).toLowerCase()];
+        return '<li class="briefing-row ' + (got ? 'skipped' : 'pending') + '"><span>' + escapeHtml(r.name) + (r.oversight ? ' <em>(team version)</em>' : '') + '</span>' +
+          '<span class="briefing-state">' + (got ? 'Sent ' + escapeHtml(fmtTimestamp(got.sent_at)) : 'Not yet') + '</span></li>';
+      }).join('') + '</ul>';
+      if (already > 0) {
+        body += '<label class="briefing-resend"><input type="checkbox" data-action="briefing-toggle-resend"' + (b.resend ? ' checked' : '') + '> Also resend to the ' + already + ' who already got today’s</label>';
+      }
+      if (b.error) body += '<div class="todo-cal-pop-error">' + escapeHtml(b.error) + '</div>';
+      var n = b.resend ? total : total - already;
+      body += '<div class="todo-cal-pop-actions">' +
+        '<button type="button" class="vendor-field-btn primary small" data-action="briefing-send"' + (b.sending || n === 0 ? ' disabled' : '') + '>' +
+          (b.sending ? 'Sending…' : (n === 0 ? 'Everyone has it' : 'Send to ' + n + (n === 1 ? ' person' : ' people'))) + '</button>' +
+        '<a class="vendor-field-btn secondary small briefing-preview" href="' + BRIEFING_API + '?action=preview" target="_blank" rel="noopener">Preview my email</a>' +
+        '<button type="button" class="vendor-field-btn secondary small" data-action="briefing-close"' + (b.sending ? ' disabled' : '') + '>Cancel</button>' +
+      '</div>';
+    }
+    if (b.error && b.result) body += '<div class="todo-cal-pop-error">' + escapeHtml(b.error) + '</div>';
+    return '<div class="todo-cal-modal-backdrop">' +
+      '<div class="todo-cal-modal briefing-modal" role="dialog" aria-modal="true" aria-label="Send Briefing">' +
+        '<div class="todo-cal-modal-desc">Send today’s briefing</div>' +
+        '<div class="todo-cal-modal-meta">The Daily Digest email: each rep gets their own, you get the team version.</div>' +
+        body +
       '</div>' +
     '</div>';
   }
@@ -10540,6 +10656,25 @@
     if (!el) return;
     var action = el.getAttribute('data-action');
 
+    if (action === 'briefing-open') {
+      openBriefing();
+      return;
+    } else if (action === 'briefing-close') {
+      if (state.briefing && state.briefing.sending) return;
+      state.briefing = null;
+      render();
+      return;
+    } else if (action === 'briefing-toggle-resend') {
+      if (state.briefing) { state.briefing.resend = !!el.checked; render(); }
+      return;
+    } else if (action === 'briefing-send') {
+      sendBriefing();
+      return;
+    } else if (action === 'briefing-retry') {
+      if (state.briefing) { state.briefing.result = null; state.briefing.resend = false; }
+      sendBriefing();
+      return;
+    }
     if (action === 'todo-cal-open') {
       openTodoCalendarPicker(el.getAttribute('data-source'), parseInt(el.getAttribute('data-todo'), 10));
     } else if (action === 'todo-cal-save') {

@@ -795,3 +795,105 @@ function daily_digest_email_for(array $data, string $name): array
     }
     return $p['oversight'] ? daily_digest_oversight_email($data, $name) : daily_digest_rep_email($data, $name);
 }
+
+/* ------------------------------------------------------------------ sending */
+
+/** [GraphMailer, from display name] from mail/mail-config.php. Throws if mail isn't configured. */
+function daily_digest_mailer(): array
+{
+    $configPath = __DIR__ . '/../../mail/mail-config.php';
+    if (!is_file($configPath)) {
+        throw new RuntimeException('Mail is not configured on this server (mail/mail-config.php is missing).');
+    }
+    $config = require $configPath;
+    require_once __DIR__ . '/../../mail/graph-mailer.php';
+    $mailer = new GraphMailer(
+        tenantId: (string) $config['tenant_id'],
+        clientId: (string) $config['client_id'],
+        clientSecret: (string) $config['client_secret'],
+        senderUserId: (string) $config['sender'],
+    );
+    return [$mailer, (string) ($config['from_name'] ?? 'Solutions Hub')];
+}
+
+/**
+ * Sends today's digest to every recipient -- shared by the morning cron (daily-digest-cron.php) and
+ * Michael's "Send Briefing" button in Relationships (daily-digest.php?action=send_all).
+ *
+ * $mailer: anything with GraphMailer's send() (null only with dry_run). $opts:
+ *   dry_run  bool      build everything, send nothing
+ *   force    bool      also send to people who already got today's
+ *   only     string[]  limit to these emails (lower case)
+ *   to       ?string   send every email to this address instead (testing; not logged)
+ *   on_line  ?callable called with ($status, $name, $email, $kind, $subjectOrError) as each one finishes
+ * Returns ['sent' => n, 'skipped' => n, 'failed' => n, 'results' => [{name, email, kind, status, subject, error}]].
+ * Each recipient is logged in daily_digest_log (except dry runs and --to), so a second run the same day
+ * only reaches those not yet sent unless force is set.
+ */
+function daily_digest_send_all(PDO $pdo, array $data, ?object $mailer, string $fromName, array $opts = []): array
+{
+    $dryRun = !empty($opts['dry_run']);
+    $force = !empty($opts['force']);
+    $only = array_map('strtolower', (array) ($opts['only'] ?? []));
+    $redirectTo = isset($opts['to']) && trim((string) $opts['to']) !== '' ? trim((string) $opts['to']) : null;
+    $onLine = $opts['on_line'] ?? null;
+    $today = $data['today'];
+
+    $already = $pdo->prepare("SELECT 1 FROM daily_digest_log WHERE digest_date = :d AND lower(recipient_email) = :e AND status = 'sent'");
+    $log = $pdo->prepare(
+        'INSERT INTO daily_digest_log (digest_date, recipient_email, recipient_name, kind, status, error, subject, sent_at)
+         VALUES (:d, :e, :n, :k, :s, :err, :subj, datetime(\'now\'))
+         ON CONFLICT(digest_date, recipient_email) DO UPDATE SET
+           recipient_name = excluded.recipient_name, kind = excluded.kind, status = excluded.status,
+           error = excluded.error, subject = excluded.subject, sent_at = excluded.sent_at'
+    );
+
+    $out = ['sent' => 0, 'skipped' => 0, 'failed' => 0, 'results' => []];
+    foreach ($data['recipients'] as $name => $r) {
+        $email = strtolower($r['email']);
+        if ($only !== [] && !in_array($email, $only, true)) {
+            continue;
+        }
+        $kind = $r['oversight'] ? 'oversight' : 'rep';
+        $result = ['name' => $name, 'email' => $email, 'kind' => $kind, 'status' => '', 'subject' => null, 'error' => null];
+
+        if (!$force && $redirectTo === null && !$dryRun) {
+            $already->execute([':d' => $today, ':e' => $email]);
+            if ($already->fetchColumn()) {
+                $result['status'] = 'skipped';
+                $out['skipped']++;
+                $out['results'][] = $result;
+                if ($onLine) { $onLine('skipped', $name, $email, $kind, 'already sent today'); }
+                continue;
+            }
+        }
+        try {
+            $mail = daily_digest_email_for($data, $name);
+            $subject = str_replace(["\r", "\n"], ' ', $mail['subject']);
+            $result['subject'] = $subject;
+            if ($dryRun) {
+                $result['status'] = 'dry_run';
+                $out['results'][] = $result;
+                if ($onLine) { $onLine('dry_run', $name, $email, $kind, $subject); }
+                continue;
+            }
+            $mailer->send($redirectTo ?? $r['email'], $subject, $mail['html'], null, $fromName, true);
+            if ($redirectTo === null) {
+                $log->execute([':d' => $today, ':e' => $email, ':n' => $name, ':k' => $kind, ':s' => 'sent', ':err' => null, ':subj' => $subject]);
+            }
+            $result['status'] = 'sent';
+            $out['sent']++;
+            if ($onLine) { $onLine('sent', $name, $redirectTo ?? $email, $kind, $subject); }
+        } catch (Throwable $e) {
+            $result['status'] = 'failed';
+            $result['error'] = $e->getMessage();
+            $out['failed']++;
+            if ($redirectTo === null && !$dryRun) {
+                $log->execute([':d' => $today, ':e' => $email, ':n' => $name, ':k' => $kind, ':s' => 'failed', ':err' => mb_substr($e->getMessage(), 0, 1000), ':subj' => null]);
+            }
+            if ($onLine) { $onLine('failed', $name, $email, $kind, $e->getMessage()); }
+        }
+        $out['results'][] = $result;
+    }
+    return $out;
+}
