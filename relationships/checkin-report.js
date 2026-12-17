@@ -43,6 +43,7 @@
 
   var ELEMENTS = [
     { type: 'contacts', name: 'Active Customer Contacts', desc: 'First and last name and email of every active contact in ConnectWise.', src: 'contacts', icon: 'people' },
+    { type: 'services', name: 'Active Services', desc: 'Active services by pillar from the ConnectWise agreement: description and quantity.', src: 'services', icon: 'layers' },
     { type: 'computers', name: 'Computers (Automate)', desc: 'The computer list from the Computers card.', src: 'computers', icon: 'pc' },
     { type: 'network', name: 'Computers (Details)', desc: 'The customer network map from Show Customer Network.', src: 'network', icon: 'net' },
     { type: 'licenses', name: 'License Usage', desc: 'Microsoft 365 licenses from IT Glue: who has each one, and how many are available.', src: 'itglue', icon: 'key' },
@@ -54,6 +55,7 @@
   ];
   var TRAY_ICONS = {
     people: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
+    layers: '<path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5M2 12l10 5 10-5"/>',
     pc: '<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/>',
     net: '<rect x="9" y="2" width="6" height="5" rx="1"/><rect x="2" y="16" width="6" height="5" rx="1"/><rect x="16" y="16" width="6" height="5" rx="1"/><path d="M12 7v4M5 16v-3h14v3"/>',
     key: '<circle cx="7.5" cy="15.5" r="5.5"/><path d="M21 2l-9.6 9.6M15.5 7.5l3 3L22 7l-3-3"/>',
@@ -162,6 +164,7 @@
   // ------------------------------------------------------------------ data sources (live)
   var SOURCES = {
     contacts: 'api/contacts-admin.php?action=list&customer_id=',
+    services: 'api/customers.php?action=detail&id=',
     computers: 'api/automate.php?action=computers&customer_id=',
     network: 'api/automate.php?action=network&customer_id=',
     itglue: 'api/itglue.php?action=assignments&customer_id=',
@@ -169,6 +172,7 @@
   };
   var LOADING_TEXT = {
     contacts: 'Loading contacts from ConnectWise…',
+    services: 'Loading active services…',
     computers: 'Loading computers from Automate…',
     network: 'Loading the network from Automate. This can take up to a minute…',
     itglue: 'Loading licenses from IT Glue…',
@@ -274,6 +278,32 @@
     var rows = list.map(function (c) { return { key: 'c' + c.id, cells: [c.first_name || '', c.last_name || '', c.email || '-'] }; });
     return [{ kind: 'text', muted: true, text: list.length + ' active contact' + (list.length === 1 ? '' : 's') + ' in ConnectWise.' },
       tableOf(b, ['First name', 'Last name', 'Email'], rows, [24, 24, 52])];
+  }
+
+  // Active Services (2026-12-17): the same agreement lines as the pillar tiles on the customer's page
+  // (customers.php?action=detail -> pillars[].services[].products[]), grouped by pillar.
+  function fmtQty(q) { var n = Number(q); return isNaN(n) ? String(q == null ? '' : q) : (n % 1 ? n.toFixed(2).replace(/0+$/, '') : String(n)); }
+  function modelServices(b) {
+    var v = val('services'); if (!v) return pending('services');
+    var hidden = b.hidden || [];
+    var groups = [];
+    (v.pillars || []).forEach(function (pl) {
+      var inUse = (pl.services || []).filter(function (sv) { return sv.active; });
+      if (!inUse.length) return;
+      var rows = [];
+      inUse.forEach(function (sv) {
+        (sv.products || []).forEach(function (pr, i) {
+          rows.push({ key: 's' + pl.id + '-' + sv.id + '-' + i, cells: [pr.label || sv.name, fmtQty(pr.qty)] });
+        });
+      });
+      groups.push({ kind: 'group', key: 'P' + pl.id, title: pl.name, meta: inUse.length + ' of ' + (pl.services || []).length + ' service areas in use',
+        parts: [tableOf(b, ['Description', 'Quantity'], rows, [80, 20])] });
+    });
+    if (!groups.length) return [{ kind: 'empty', text: 'No active services on file in ConnectWise for this customer.' }];
+    var vis = groups.filter(function (g) { return hidden.indexOf(g.key) < 0; });
+    var parts = vis.slice();
+    if (groups.length - vis.length) parts.push({ kind: 'hiddenNote', count: groups.length - vis.length, what: 'pillar' });
+    return parts;
   }
 
   function modelComputers(b) {
@@ -436,6 +466,7 @@
   function modelFor(b) {
     switch (b.type) {
       case 'contacts': return modelContacts(b);
+      case 'services': return modelServices(b);
       case 'computers': return modelComputers(b);
       case 'network': return modelNetwork(b);
       case 'licenses': return modelLicenses(b);
@@ -695,6 +726,7 @@
     if (type === 'riskscan') { b.title = 'Risk Scan'; b.opts.history = true; }
     if (type === 'network') { b.title = 'Customer Network'; b.opts.table = false; }
     if (type === 'computers') b.title = 'Computers';
+    if (type === 'services') b.title = 'Active Services';
     if (type === 'contacts') b.title = 'Active Contacts';
     if (type === 'marketing') { b.title = 'Recommended for You'; b.docs = []; b.opts.maxPages = 4; }
     if (type === 'text') { b.title = ''; b.text = ''; }
@@ -1400,6 +1432,7 @@
       api('api/checkin-reports.php?action=list&customer_id=' + customerId)
     ]).then(function (r) {
       S.customer = r[0].customer;
+      S.data.services = { status: 'ok', value: r[0] }; // the same response feeds Active Services
       S.user = r[1].user;
       S.reports = r[2].reports || [];
       document.title = 'Check-in Report - ' + S.customer.name;
