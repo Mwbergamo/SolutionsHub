@@ -142,6 +142,9 @@ foreach (['DO TODAY', 'PREP FOR', 'NEXT 30 DAYS', 'Send revised firewall quote',
           'Pull ticket trends', '(Claire Hayden)', 'no meeting booked', 'cancelling', 'Window Edge'] as $needle) {
     check("rep html has \"$needle\"", str_contains($rep['html'], htmlspecialchars($needle, ENT_QUOTES, 'UTF-8')), true);
 }
+check('past-due item keeps its source and id', [$jake['past_due'][0]['source'], $jake['past_due'][1]['source']], ['general', 'meeting']);
+check('Add to Outlook link per past-due to-do', str_contains($rep['html'], 'view=rep-todos&amp;add_to_outlook=general%3A' . $jake['past_due'][0]['id']), true);
+check('Add to Outlook link per meeting to-do', substr_count($rep['html'], 'add_to_outlook=meeting%3A'), 4); // questionnaire past-due row + its meeting line + 2 QBR tasks
 check('rep html has no team scoreboard', str_contains($rep['html'], 'Team scoreboard'), false);
 check('Tomorrow label uses the meeting date', str_contains($rep['html'], 'Tomorrow · Fri, Dec 18'), true);
 
@@ -153,6 +156,7 @@ check('team subject', $team['subject'], 'Team Digest: 7 items to clear today · 
 foreach (['Team scoreboard', 'Pat Outside', '(not emailed)', DAILY_DIGEST_NO_COORDINATOR, 'Your own items', 'Claire Hayden, Jake Bradshaw'] as $needle) {
     check("team html has \"$needle\"", str_contains($team['html'], htmlspecialchars($needle, ENT_QUOTES, 'UTF-8')), true);
 }
+check('team lists carry no Add to Outlook links (Michael has none of his own)', str_contains($team['html'], 'add_to_outlook='), false);
 check('team list limits + see-all link', str_contains(daily_digest_oversight_email($data, 'Michael Bergamo', 1)['html'], 'See all 3 past-due to-dos'), true);
 
 // Escaping

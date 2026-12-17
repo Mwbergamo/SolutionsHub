@@ -9,6 +9,12 @@
  *   Every to-do the signed-in rep has put on their own calendar, so the
  *   buttons can show "On calendar · Fri, Dec 18, 9:00 AM".
  *
+ * GET  ?action=todo&source=general|meeting&todo_id=N
+ *   -> { ok: true, todo: { source, todo_id, description, customer_name, meeting_subject, due_date, done } }
+ *   One to-do, for the Add to Outlook picker the Daily Digest email's links
+ *   open (index.html?add_to_outlook=general:5) -- that to-do may not be on
+ *   the screen the link lands on.
+ *
  * POST ?action=add
  *   { source: 'general'|'meeting', todo_id, date: 'YYYY-MM-DD', start: 'HH:MM', minutes: 15|30|45|60|90|120 }
  *   -> { ok: true, event: { source, todo_id, start_local, end_local } }
@@ -30,6 +36,25 @@ $action = $_GET['action'] ?? '';
 try {
     if ($action === 'status') {
         relationships_respond(200, ['ok' => true, 'events' => relationships_todo_cal_status($pdo, (string) ($user['email'] ?? ''))]);
+    }
+
+    if ($action === 'todo') {
+        $source = (string) ($_GET['source'] ?? '');
+        $todoId = (int) ($_GET['todo_id'] ?? 0);
+        $todo = $todoId > 0 ? relationships_todo_cal_load($pdo, $source, $todoId) : null;
+        if ($todo === null) {
+            relationships_respond(404, ['ok' => false, 'error' => 'That to-do no longer exists.']);
+        }
+        relationships_require_territory_scope($allowedTerritories, $todo['territory_name']);
+        relationships_respond(200, ['ok' => true, 'todo' => [
+            'source' => $source,
+            'todo_id' => (int) $todo['id'],
+            'description' => (string) $todo['description'],
+            'customer_name' => (string) $todo['customer_name'],
+            'meeting_subject' => $todo['meeting_subject'],
+            'due_date' => $todo['due_date'] ? substr((string) $todo['due_date'], 0, 10) : null,
+            'done' => !empty($todo['completed_at']) || !empty($todo['removed_at']),
+        ]]);
     }
 
     if ($action === 'add') {

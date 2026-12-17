@@ -18,6 +18,12 @@
  *   - "Coming due in the next 30 days" = PeopleFirst customers whose 90-day
  *     check-in falls due within the next 30 days (last check-in 60-89 days ago).
  *   - Sent every weekday, always -- even a rep with nothing in it gets one.
+ *   - Each to-do in a rep's own sections has an "Add to Outlook" link
+ *     (added later the same day). It opens Relationships with the Add to
+ *     Outlook picker for that to-do (relationships/api/todo-calendar.php);
+ *     the rep confirms the time there. Deliberately not a one-click link
+ *     that creates the event: mail scanners open links in emails, and that
+ *     would put blocks on calendars nobody asked for.
  *
  * Who owns what
  *   - Recipients are the fixed to-do roster (relationships_todo_roster() in
@@ -163,6 +169,18 @@ function daily_digest_owners(?string $coordinatorNames, ?string $coordinatorIden
 
 /* ------------------------------------------------------------------ data */
 
+/** Opens Relationships with the Add to Outlook picker for one to-do ('general' | 'meeting'). */
+function daily_digest_calendar_url(string $source, int $id): string
+{
+    return DAILY_DIGEST_PORTAL_URL . '/relationships/index.html?view=rep-todos&add_to_outlook=' . rawurlencode(($source === 'general' ? 'general' : 'meeting') . ':' . $id);
+}
+
+/** The small "Add to Outlook" link shown next to a to-do. */
+function daily_digest_calendar_link(string $source, int $id): string
+{
+    return '<a href="' . htmlspecialchars(daily_digest_calendar_url($source, $id), ENT_QUOTES, 'UTF-8') . '" style="color:#2F5FBF;font-weight:700;text-decoration:none;white-space:nowrap;">+ Add to Outlook</a>';
+}
+
 function daily_digest_customer_url(?string $connectwiseId): string
 {
     $cw = trim((string) $connectwiseId);
@@ -230,6 +248,8 @@ function daily_digest_build(PDO $pdo, ?string $today = null): array
             continue;
         }
         $people[$person($owner)]['past_due'][] = [
+            'source' => (string) $t['source'],
+            'id' => (int) $t['id'],
             'description' => (string) $t['description'],
             'customer_name' => (string) $t['customer_name'],
             'customer_url' => daily_digest_customer_url($t['connectwise_id']),
@@ -249,7 +269,7 @@ function daily_digest_build(PDO $pdo, ?string $today = null): array
           ORDER BY m.meeting_date ASC, COALESCE(m.meeting_time, '') ASC, m.id ASC"
     );
     $meetStmt->execute([':today' => $today, ':until' => $until]);
-    $taskStmt = $pdo->prepare('SELECT description, assigned_to_name, due_date FROM meeting_tasks WHERE meeting_id = :id AND completed_at IS NULL ORDER BY id ASC');
+    $taskStmt = $pdo->prepare('SELECT id, description, assigned_to_name, due_date FROM meeting_tasks WHERE meeting_id = :id AND completed_at IS NULL ORDER BY id ASC');
     $attStmt = $pdo->prepare('SELECT lower(email) FROM meeting_attendees WHERE meeting_id = :id AND is_internal = 1');
     foreach ($meetStmt->fetchAll(PDO::FETCH_ASSOC) as $m) {
         $taskStmt->execute([':id' => $m['id']]);
@@ -264,7 +284,7 @@ function daily_digest_build(PDO $pdo, ?string $today = null): array
                 $owners[$assignee] = true;
             }
             $due = $t['due_date'] ? substr((string) $t['due_date'], 0, 10) : null;
-            $tasks[] = ['description' => (string) $t['description'], 'assigned_to' => $assignee, 'past_due' => $due !== null && $due < $today];
+            $tasks[] = ['id' => (int) $t['id'], 'description' => (string) $t['description'], 'assigned_to' => $assignee, 'past_due' => $due !== null && $due < $today];
         }
         $attStmt->execute([':id' => $m['id']]);
         $attendeeEmails = $attStmt->fetchAll(PDO::FETCH_COLUMN);
@@ -467,7 +487,8 @@ function daily_digest_section_do_today(array $pastDue, array $pfOverdue, bool $t
         foreach (array_slice($pastDue, 0, $limit ?? count($pastDue)) as [$t, $owner]) {
             $rows[] = [
                 daily_digest_e($t['description']),
-                daily_digest_link($t['customer_url'], $t['customer_name'], '#5B6478') . ' · due ' . daily_digest_e(daily_digest_short_date($t['due_date'])) . daily_digest_owner_suffix($owner),
+                daily_digest_link($t['customer_url'], $t['customer_name'], '#5B6478') . ' · due ' . daily_digest_e(daily_digest_short_date($t['due_date'])) . daily_digest_owner_suffix($owner)
+                    . ($team ? '' : ' · ' . daily_digest_calendar_link($t['source'], $t['id'])),
                 daily_digest_plural($t['days_late'], 'day') . ' late',
                 '#B23A45',
             ];
@@ -519,7 +540,7 @@ function daily_digest_section_prep(array $meetings, string $today, bool $team, ?
             foreach ($m['tasks'] as $t) {
                 $who = ($forName !== null && strcasecmp($t['assigned_to'], $forName) !== 0) ? ' <span style="color:#5B6478;">(' . daily_digest_e($t['assigned_to']) . ')</span>' : '';
                 $late = $t['past_due'] ? ' <span style="color:#B23A45;font-weight:700;">past due</span>' : '';
-                $body .= '<div>&#9744; ' . daily_digest_e($t['description']) . $who . $late . '</div>';
+                $body .= '<div>&#9744; ' . daily_digest_e($t['description']) . $who . $late . ' <span style="color:#8A93A3;">·</span> ' . daily_digest_calendar_link('meeting', $t['id']) . '</div>';
             }
         }
         $html .= '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F3F6FD;border-radius:8px;margin-bottom:10px;border-collapse:separate;"><tr><td style="padding:14px 16px;">' .

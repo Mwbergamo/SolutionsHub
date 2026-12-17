@@ -518,6 +518,9 @@
     todoCalDraft: null,
     todoCalSaving: false,
     todoCalError: null,
+    // Opened from a Daily Digest email link (?add_to_outlook=general:5): the to-do shown in a
+    // stand-alone picker over whatever screen loads. { todo, added: event|null, error }.
+    todoCalModal: null,
 
     // Risk-scan file uploads (api/risk-scans.php) -- added 2026-09-23 per
     // Michael: a service team member uploads a customer's risk-scan zip
@@ -725,6 +728,7 @@
       loadGlobalTodos();
       loadTodoCalendarStatus();
       if (!openFromLink()) openViewFromLink();
+      openTodoCalendarFromLink();
     }).catch(function () {
       window.location.href = 'login.html?next=' + encodeURIComponent('index.html');
     });
@@ -4656,7 +4660,7 @@
     // backstop for every other action that still re-renders the whole page
     // (sorting, filtering, grouping, etc.) while the list is scrolled.
     var overviewScroll = captureOverviewListScroll();
-    root.innerHTML = topbarHtml() + '<div class="main">' + mainHtml() + '</div>';
+    root.innerHTML = topbarHtml() + '<div class="main">' + mainHtml() + '</div>' + todoCalModalHtml();
     bindEvents();
     // Re-render the "Add to Favorites" star button(s) (favorites.js, added
     // 2026-10-15) -- root.innerHTML just wiped out whatever it rendered
@@ -7150,6 +7154,9 @@
         return;
       }
       state.todoCalendar[todoCalKey(source, id)] = r.data.event;
+      if (state.todoCalModal && state.todoCalModal.todo && todoCalKey(state.todoCalModal.todo.source, state.todoCalModal.todo.todo_id) === todoCalKey(source, id)) {
+        state.todoCalModal.added = r.data.event;
+      }
       state.todoCalOpenKey = null;
       state.todoCalDraft = null;
       render();
@@ -7158,6 +7165,72 @@
       state.todoCalError = 'Couldn’t reach the server. Try again.';
       render();
     });
+  }
+
+  // Daily Digest email link: index.html?view=rep-todos&add_to_outlook=general:5 opens the picker for that
+  // to-do in a dialog. The email never adds the event itself -- mail scanners open links, so the rep
+  // confirms the time here. The parameter is dropped from the address so a reload doesn't reopen it.
+  function openTodoCalendarFromLink() {
+    var raw = '';
+    try { raw = new URLSearchParams(window.location.search).get('add_to_outlook') || ''; } catch (e) { return; }
+    var m = /^(general|meeting):(\d+)$/.exec(raw);
+    if (!m) return;
+    try {
+      var url = new URL(window.location.href);
+      url.searchParams.delete('add_to_outlook');
+      window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+    } catch (e) {}
+    var source = m[1], id = parseInt(m[2], 10);
+    state.todoCalModal = { todo: null, added: null, error: null };
+    render();
+    apiGet('api/todo-calendar.php?action=todo&source=' + source + '&todo_id=' + id).then(function (r) {
+      if (!state.todoCalModal) return;
+      if (!r.data || !r.data.ok) {
+        state.todoCalModal.error = (r.data && r.data.error) || 'Couldn’t load that to-do.';
+        render();
+        return;
+      }
+      var t = r.data.todo;
+      state.todoCalModal.todo = t;
+      if (t.done) {
+        state.todoCalModal.error = 'This to-do is already done.';
+      } else {
+        var key = todoCalKey(source, id);
+        state.todoCalOpenKey = key;
+        state.todoCalDraft = todoCalDefaultDraft({ id: id, due_date: t.due_date }, key);
+        state.todoCalError = null;
+      }
+      render();
+    }).catch(function () {
+      if (!state.todoCalModal) return;
+      state.todoCalModal.error = 'Couldn’t reach the server. Try again.';
+      render();
+    });
+  }
+
+  function todoCalModalHtml() {
+    var md = state.todoCalModal;
+    if (!md) return '';
+    var t = md.todo;
+    var inner;
+    if (md.added) {
+      inner = '<div class="todo-cal-modal-done">On your Outlook calendar · ' + escapeHtml(fmtTodoCalWhen(md.added.start_local)) + '</div>' +
+        '<div class="todo-cal-pop-actions"><button type="button" class="vendor-field-btn primary small" data-action="todo-cal-modal-close">Done</button></div>';
+    } else if (md.error) {
+      inner = '<div class="todo-cal-pop-error">' + escapeHtml(md.error) + '</div>' +
+        '<div class="todo-cal-pop-actions"><button type="button" class="vendor-field-btn secondary small" data-action="todo-cal-modal-close">Close</button></div>';
+    } else if (!t) {
+      inner = '<div class="loading">Loading…</div>';
+    } else {
+      inner = todoCalPickerHtml({ id: t.todo_id, due_date: t.due_date, completed_at: null }, t.source);
+    }
+    return '<div class="todo-cal-modal-backdrop">' +
+      '<div class="todo-cal-modal" role="dialog" aria-modal="true" aria-label="Add to Outlook">' +
+        (t ? '<div class="todo-cal-modal-desc">' + escapeHtml(t.description) + '</div>' +
+             '<div class="todo-cal-modal-meta">' + escapeHtml(t.customer_name) + (t.meeting_subject ? ' · “' + escapeHtml(t.meeting_subject) + '”' : '') + (t.due_date ? ' · Due ' + escapeHtml(fmtOutgrowDate(t.due_date)) : '') + '</div>' : '') +
+        inner +
+      '</div>' +
+    '</div>';
   }
 
   // One merged to-do row -- same visual pattern as meetingTaskItemHtml()
@@ -10471,7 +10544,8 @@
       openTodoCalendarPicker(el.getAttribute('data-source'), parseInt(el.getAttribute('data-todo'), 10));
     } else if (action === 'todo-cal-save') {
       saveTodoCalendar(el.getAttribute('data-source'), parseInt(el.getAttribute('data-todo'), 10));
-    } else if (action === 'todo-cal-cancel') {
+    } else if (action === 'todo-cal-cancel' || action === 'todo-cal-modal-close') {
+      if (action === 'todo-cal-modal-close' || state.todoCalModal) state.todoCalModal = null;
       state.todoCalOpenKey = null;
       state.todoCalDraft = null;
       state.todoCalError = null;
