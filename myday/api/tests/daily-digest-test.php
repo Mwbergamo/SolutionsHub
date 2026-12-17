@@ -1,0 +1,167 @@
+<?php
+// CLI-only: php myday/api/tests/daily-digest-test.php
+//
+// Covers the 2026-12-17 Daily Digest email (daily-digest-core.php) against a throwaway in-memory
+// database (the live relationships.sqlite is never opened): past-due to-dos from both to-do tables,
+// meetings in the next 7 days with open to-dos (owner by logger / assignee / internal invitee;
+// cancelled and empty meetings skipped), the PeopleFirst 90-day rule and its 30-day "coming due"
+// window, M365 renewals from Sherweb, Client Coordinator matching (name, identifier, not on the
+// roster, none), sorting, and that both email versions render with the right content.
+if (PHP_SAPI !== 'cli') { http_response_code(404); exit; }
+
+require __DIR__ . '/../daily-digest-core.php';
+
+$fails = 0;
+function check(string $label, $got, $want): void {
+    global $fails;
+    if ($got !== $want) { $fails++; echo "FAIL $label\n  got:  " . var_export($got, true) . "\n  want: " . var_export($want, true) . "\n"; }
+    else echo "ok   $label\n";
+}
+
+$today = '2026-12-17'; // a Thursday
+$GLOBALS['daily_digest_today'] = $today;
+$GLOBALS['relationships_sherweb_today'] = $today;
+
+$pdo = new PDO('sqlite::memory:');
+$pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+$pdo->exec('PRAGMA foreign_keys = ON');
+relationships_migrate($pdo);
+relationships_migrate($pdo); // idempotent
+$pdo->exec('DELETE FROM customers');
+
+$addCust = $pdo->prepare('INSERT INTO customers (id, name, is_mock, connectwise_id, is_peoplefirst, last_client_checkin_at, coordinator_name, coordinator_identifier)
+                          VALUES (:id, :n, 0, :cw, :pf, :last, :cn, :ci)');
+foreach ([
+    [1, 'Northgate Builders', '101', 0, null, 'Jake Bradshaw', 'jbradshaw'],
+    [2, 'Crescent Insurance', '102', 1, '2026-08-04 14:00:00', 'Jake Bradshaw', 'jbradshaw'],     // 135 days -> overdue
+    [3, 'Oak and Main Realty', '103', 1, '2026-09-24', 'Casey M.', 'cmayes'],                    // 84 days -> due Dec 23 (by identifier)
+    [4, 'Pinecrest Vet', '104', 1, '2026-12-01', 'Jake Bradshaw', 'jbradshaw'],                  // 16 days -> fine
+    [5, 'Never Checked LLC', '105', 1, null, null, null],                                         // never -> overdue, no coordinator
+    [6, 'Outside Rep Co', '106', 1, '2026-09-01', 'Pat Outside', 'poutside'],                    // 107 days -> overdue, not on roster
+    [7, 'Summit Ridge CPA', '107', 0, null, 'Jake Bradshaw, Claire Hayden', 'jbradshaw, chayden'],
+    [8, 'Edge Case Inc', '108', 1, '2026-09-18', 'Jake Bradshaw', 'jbradshaw'],                  // 90 days exactly -> overdue
+    [9, 'Window Edge', '109', 1, '2026-10-18', 'Jake Bradshaw', 'jbradshaw'],                    // 60 days -> due in 30
+    [10, 'Too Early', '110', 1, '2026-10-19', 'Jake Bradshaw', 'jbradshaw'],                     // 59 days -> not yet
+] as [$id, $n, $cw, $pf, $last, $cn, $ci]) {
+    $addCust->execute([':id' => $id, ':n' => $n, ':cw' => $cw, ':pf' => $pf, ':last' => $last, ':cn' => $cn, ':ci' => $ci]);
+}
+$pdo->exec("UPDATE customers SET cw_bucket = 'excluded' WHERE id = 10");
+
+// General to-dos
+$addGt = $pdo->prepare('INSERT INTO general_todos (customer_id, description, assigned_to_name, created_by_name, due_date, completed_at, removed_at) VALUES (:c, :d, :a, \'x\', :due, :done, :rm)');
+$addGt->execute([':c' => 1, ':d' => 'Send revised firewall quote', ':a' => 'Jake Bradshaw', ':due' => '2026-12-11', ':done' => null, ':rm' => null]);
+$addGt->execute([':c' => 1, ':d' => 'Done already', ':a' => 'Jake Bradshaw', ':due' => '2026-12-01', ':done' => '2026-12-02', ':rm' => null]);
+$addGt->execute([':c' => 1, ':d' => 'Removed', ':a' => 'Jake Bradshaw', ':due' => '2026-12-01', ':done' => null, ':rm' => '2026-12-02']);
+$addGt->execute([':c' => 1, ':d' => 'Due today', ':a' => 'Jake Bradshaw', ':due' => $today, ':done' => null, ':rm' => null]);
+$addGt->execute([':c' => 1, ':d' => 'No date', ':a' => 'Jake Bradshaw', ':due' => null, ':done' => null, ':rm' => null]);
+$addGt->execute([':c' => 2, ':d' => 'Call back about printer', ':a' => 'Claire Hayden', ':due' => '2026-12-16', ':done' => null, ':rm' => null]);
+
+// Meetings
+$addM = $pdo->prepare('INSERT INTO customer_meetings (id, customer_id, subject, meeting_date, meeting_time, logged_by_name, cancelled_at) VALUES (:id, :c, :s, :d, :t, :by, :x)');
+$addM->execute([':id' => 1, ':c' => 7, ':s' => 'Quarterly business review', ':d' => '2026-12-18', ':t' => '10:00', ':by' => 'Jake Bradshaw', ':x' => null]);
+$pdo->exec("UPDATE customer_meetings SET created_at = '2026-11-01 09:00:00' WHERE id = 1"); // logged before the renewal window
+$addM->execute([':id' => 2, ':c' => 1, ':s' => 'Phone needs meeting', ':d' => '2026-12-21', ':t' => '14:00', ':by' => 'Walter Drew', ':x' => null]);
+$addM->execute([':id' => 3, ':c' => 1, ':s' => 'Cancelled one', ':d' => '2026-12-19', ':t' => null, ':by' => 'Jake Bradshaw', ':x' => '2026-12-10']);
+$addM->execute([':id' => 4, ':c' => 1, ':s' => 'Too far out', ':d' => '2026-12-28', ':t' => null, ':by' => 'Jake Bradshaw', ':x' => null]);
+$addM->execute([':id' => 5, ':c' => 1, ':s' => 'No open to-dos', ':d' => '2026-12-20', ':t' => null, ':by' => 'Jake Bradshaw', ':x' => null]);
+$addM->execute([':id' => 6, ':c' => 2, ':s' => 'Old meeting', ':d' => '2026-12-01', ':t' => null, ':by' => 'Jake Bradshaw', ':x' => null]);
+$addM->execute([':id' => 7, ':c' => 2, ':s' => 'Invite only', ':d' => '2026-12-22', ':t' => '09:30', ':by' => 'Walter Drew', ':x' => null]);
+$addT = $pdo->prepare('INSERT INTO meeting_tasks (meeting_id, customer_id, description, assigned_to_name, created_by_name, due_date, completed_at) VALUES (:m, :c, :d, :a, \'x\', :due, :done)');
+$addT->execute([':m' => 1, ':c' => 7, ':d' => 'Pull ticket trends', ':a' => 'Jake Bradshaw', ':due' => null, ':done' => null]);
+$addT->execute([':m' => 1, ':c' => 7, ':d' => 'Bring M365 options', ':a' => 'Claire Hayden', ':due' => null, ':done' => null]);
+$addT->execute([':m' => 2, ':c' => 1, ':d' => 'Finish call questionnaire', ':a' => 'Jake Bradshaw', ':due' => '2026-12-14', ':done' => null]);
+$addT->execute([':m' => 3, ':c' => 1, ':d' => 'On a cancelled meeting', ':a' => 'Jake Bradshaw', ':due' => '2026-12-01', ':done' => null]);
+$addT->execute([':m' => 4, ':c' => 1, ':d' => 'Later', ':a' => 'Jake Bradshaw', ':due' => null, ':done' => null]);
+$addT->execute([':m' => 5, ':c' => 1, ':d' => 'Completed', ':a' => 'Jake Bradshaw', ':due' => null, ':done' => '2026-12-10']);
+$addT->execute([':m' => 7, ':c' => 2, ':d' => 'Review tickets', ':a' => 'Walter Drew', ':due' => null, ':done' => null]);
+$pdo->exec("INSERT INTO meeting_attendees (meeting_id, email, name, is_internal) VALUES (7, 'chayden@codebluetechnology.com', 'Claire', 1)");
+
+// Sherweb renewals: Summit Ridge (matched, 12 days, needs meeting), Northgate (23 days), one Monthly (ignored)
+$pdo->exec("INSERT INTO sherweb_customers (sherweb_id, display_name, customer_id, match_method) VALUES ('sw1', 'Summit Ridge CPA', 7, 'name'), ('sw2', 'Northgate Builders', 1, 'name')");
+$pdo->exec("INSERT INTO sherweb_subscriptions (id, sherweb_customer_id, product_name, quantity, term_type, term_end_date, auto_renew, is_microsoft) VALUES
+    ('s1', 'sw1', 'Microsoft 365 Business Premium', 18, 'Annual', '2026-12-29', 1, 1),
+    ('s2', 'sw1', 'Exchange Online Plan 1', 3, 'Annual', '2027-01-05', 0, 1),
+    ('s3', 'sw2', 'Microsoft 365 Business Standard', 9, 'Annual', '2027-01-09', 1, 1),
+    ('s4', 'sw2', 'Monthly thing', 2, 'Monthly', '2026-12-20', 1, 1)");
+// Northgate already has a meeting logged inside the window
+$pdo->exec("INSERT INTO customer_meetings (customer_id, subject, meeting_date, logged_by_name, created_at) VALUES (1, 'Renewal chat', '2027-01-02', 'Jake Bradshaw', '2026-12-15 10:00:00')");
+
+$data = daily_digest_build($pdo, $today);
+$jake = $data['people']['Jake Bradshaw'];
+$claire = $data['people']['Claire Hayden'];
+$casey = $data['people']['Casey Mayes'];
+
+// Recipients
+check('roster is the recipient list', array_keys($data['recipients']), relationships_todo_roster());
+check('Michael gets the oversight version', $data['recipients']['Michael Bergamo']['oversight'], true);
+check('reps do not', $data['recipients']['Jake Bradshaw']['oversight'], false);
+
+// Past due
+check('Jake past due: open, dated, before today, both tables, oldest first',
+    array_column($jake['past_due'], 'description'), ['Send revised firewall quote', 'Finish call questionnaire']);
+check('days late', array_column($jake['past_due'], 'days_late'), [6, 3]);
+check('customer link uses the ConnectWise id', $jake['past_due'][0]['customer_url'], 'https://portal.codebluetechnology.com/relationships/?cw_company=101');
+check('Claire past due', array_column($claire['past_due'], 'description'), ['Call back about printer']);
+
+// Meetings
+check('Jake meetings: logged-by + assigned, 7-day window, open to-dos, not cancelled',
+    array_column($jake['meetings'], 'subject'), ['Quarterly business review', 'Phone needs meeting']);
+check('meeting clock time', $jake['meetings'][0]['meeting_time'], '10:00 AM');
+check('meeting task past-due flag', $jake['meetings'][1]['tasks'][0]['past_due'], true);
+check('Claire: assignee on one, internal invitee on another', array_column($claire['meetings'], 'subject'), ['Quarterly business review', 'Invite only']);
+check('Walter: logged both', array_column($data['people']['Walter Drew']['meetings'], 'subject'), ['Phone needs meeting', 'Invite only']);
+
+// PeopleFirst
+check('Jake PF overdue: 90+ days incl. exactly 90', array_column($jake['pf_overdue'], 'customer_name'), ['Crescent Insurance', 'Edge Case Inc']);
+check('days since', array_column($jake['pf_overdue'], 'days_since'), [135, 90]);
+check('coordinator matched by identifier -> Casey Mayes', array_column($casey['upcoming'], 'customer_name'), ['Oak and Main Realty']);
+check('check-in due date + days left', [$casey['upcoming'][0]['date'], $casey['upcoming'][0]['days_left']], ['2026-12-23', 6]);
+check('never logged -> No coordinator bucket', array_column($data['people'][DAILY_DIGEST_NO_COORDINATOR]['pf_overdue'], 'days_since'), [null]);
+check('non-roster coordinator kept for oversight', [$data['people']['Pat Outside']['is_recipient'], count($data['people']['Pat Outside']['pf_overdue'])], [false, 1]);
+check('excluded customer skipped', in_array('Too Early', array_column($jake['upcoming'], 'customer_name'), true), false);
+
+// Upcoming (check-ins + M365), merged and sorted
+check('Jake upcoming, soonest first', array_map(static fn ($u) => $u['type'] . ':' . $u['customer_name'], $jake['upcoming']),
+    ['m365:Summit Ridge CPA', 'm365:Northgate Builders', 'checkin:Window Edge']);
+$summit = $jake['upcoming'][0];
+check('M365 card details', [$summit['product'], $summit['seats'], $summit['cancelling'], $summit['needs_meeting'], $summit['days_left']],
+    ['Microsoft 365 Business Premium + 1 more', 21, true, true, 12]);
+check('meeting already logged clears "no meeting booked"', $jake['upcoming'][1]['needs_meeting'], false);
+check('shared coordinator: Claire sees Summit Ridge too', array_column($claire['upcoming'], 'customer_name'), ['Summit Ridge CPA']);
+
+// Counts / headline
+$c = daily_digest_counts($jake);
+check('Jake counts', [$c['past_due'], $c['pf_overdue'], $c['meetings'], $c['checkins_due'], $c['m365'], $c['today'], $c['coming']], [2, 2, 2, 1, 2, 4, 5]);
+check('headline', daily_digest_headline_rep($jake), 'Jake, you have 4 things to clear today and 5 coming up.');
+check('empty headline', daily_digest_headline_rep($data['people']['Moe Okeilli']), 'Moe, you\'re all clear today. Nothing past due or coming up.');
+
+// Rendering
+$rep = daily_digest_email_for($data, 'Jake Bradshaw');
+check('rep subject', $rep['subject'], 'Daily Digest: 4 items to clear today · Thu, Dec 17');
+foreach (['DO TODAY', 'PREP FOR', 'NEXT 30 DAYS', 'Send revised firewall quote', '6 days late', 'Crescent Insurance', '135 days',
+          'Pull ticket trends', '(Claire Hayden)', 'no meeting booked', 'cancelling', 'Window Edge'] as $needle) {
+    check("rep html has \"$needle\"", str_contains($rep['html'], htmlspecialchars($needle, ENT_QUOTES, 'UTF-8')), true);
+}
+check('rep html has no team scoreboard', str_contains($rep['html'], 'Team scoreboard'), false);
+check('Tomorrow label uses the meeting date', str_contains($rep['html'], 'Tomorrow · Fri, Dec 18'), true);
+
+$empty = daily_digest_email_for($data, 'Moe Okeilli');
+check('empty rep still renders with empty states', [str_contains($empty['html'], 'Nothing past due.'), str_contains($empty['html'], 'No upcoming meetings')], [true, true]);
+
+$team = daily_digest_email_for($data, 'Michael Bergamo');
+check('team subject', $team['subject'], 'Team Digest: 7 items to clear today · Thu, Dec 17');
+foreach (['Team scoreboard', 'Pat Outside', '(not emailed)', DAILY_DIGEST_NO_COORDINATOR, 'Your own items', 'Claire Hayden, Jake Bradshaw'] as $needle) {
+    check("team html has \"$needle\"", str_contains($team['html'], htmlspecialchars($needle, ENT_QUOTES, 'UTF-8')), true);
+}
+check('team list limits + see-all link', str_contains(daily_digest_oversight_email($data, 'Michael Bergamo', 1)['html'], 'See all 3 past-due to-dos'), true);
+
+// Escaping
+$pdo->exec("UPDATE general_todos SET description = '<script>x</script> & co' WHERE description = 'Call back about printer'");
+$html = daily_digest_email_for(daily_digest_build($pdo, $today), 'Claire Hayden')['html'];
+check('to-do text is escaped', [str_contains($html, '<script>x'), str_contains($html, '&lt;script&gt;x&lt;/script&gt; &amp; co')], [false, true]);
+
+file_put_contents(sys_get_temp_dir() . '/daily-digest-rep.html', $rep['html']);
+file_put_contents(sys_get_temp_dir() . '/daily-digest-team.html', $team['html']);
+
+echo $fails ? "\n$fails FAILED\n" : "\nall passed\n";
+exit($fails ? 1 : 0);

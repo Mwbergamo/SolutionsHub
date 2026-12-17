@@ -1695,6 +1695,22 @@ function relationships_migrate(PDO $pdo): void
             linked_at TEXT NOT NULL DEFAULT (datetime('now'))
         )
     SQL);
+    // Daily Digest email (myday/api/daily-digest-*.php) -- added 2026-12-17 per Michael. One row per
+    // recipient per day; status 'sent' blocks a second send the same day (a re-run of the cron only
+    // retries the ones that failed). kind = 'rep' | 'oversight'.
+    $pdo->exec(<<<'SQL'
+        CREATE TABLE IF NOT EXISTS daily_digest_log (
+            digest_date TEXT NOT NULL,
+            recipient_email TEXT NOT NULL,
+            recipient_name TEXT NOT NULL DEFAULT '',
+            kind TEXT NOT NULL DEFAULT 'rep',
+            status TEXT NOT NULL,
+            error TEXT,
+            subject TEXT,
+            sent_at TEXT NOT NULL DEFAULT (datetime('now')),
+            PRIMARY KEY (digest_date, recipient_email)
+        )
+    SQL);
 }
 
 /**
