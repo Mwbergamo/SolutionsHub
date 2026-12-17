@@ -337,7 +337,13 @@
       // IT Glue's "Unused" count when it has one; otherwise purchased minus assigned.
       var free = (typeof l.unused === 'number' && l.unused > 0) ? l.unused : Math.max(0, total - consumed);
       if (hidden.indexOf('L' + l.id) < 0) { tot += total; used += consumed; avail += free; }
-      var users = (l.contact_ids || []).map(function (id) { return people[id]; }).filter(Boolean);
+      // Licensed Users from the license record itself (name as IT Glue shows it), with the email from the
+      // matching IT Glue contact when there is one. Older server versions send only contact_ids.
+      var tagged = (l.users && l.users.length) ? l.users : (l.contact_ids || []).map(function (id) { return { id: id, name: '' }; });
+      var users = tagged.map(function (t) {
+        var c = people[t.id] || {};
+        return { id: t.id, name: t.name || c.name || '', email: c.email || '' };
+      }).filter(function (u) { return u.name; });
       users.sort(function (a, c) { return String(a.name).localeCompare(String(c.name)); });
       var rows = users.map(function (u) { return { key: 'u' + l.id + '-' + u.id, cells: [u.name || '-', u.email || '-'] }; });
       var gp = [];

@@ -236,21 +236,38 @@ function relationships_itglue_trait(array $asset, string $fieldName)
     return null;
 }
 
-/** The ids a Tag trait points at. IT Glue returns either a list of objects with "id" or plain ids. */
-function relationships_itglue_tag_ids($v): array
+/**
+ * The records a Tag trait points at, as [ ['id' => int, 'name' => string], ... ]. IT Glue sends a Tag field as
+ * { "type": "Contact", "values": [ {id, name, ...}, ... ] }; older payloads and some tools send a plain list of
+ * objects or ids. All of these are read. (2026-12-17: the wrapped shape was being missed, so License Usage in the
+ * Check-in Report showed no licensed users.)
+ */
+function relationships_itglue_tag_items($v): array
 {
-    $ids = [];
+    if (is_array($v) && isset($v['values']) && is_array($v['values'])) {
+        $v = $v['values'];
+    }
+    $out = [];
     foreach ((array) ($v ?? []) as $item) {
+        $id = null;
+        $name = '';
         if (is_array($item)) {
             $id = $item['id'] ?? $item['values']['id'] ?? null;
+            $name = (string) ($item['name'] ?? $item['values']['name'] ?? '');
         } else {
             $id = $item;
         }
-        if (is_numeric($id)) {
-            $ids[] = (int) $id;
+        if (is_numeric($id) && !isset($out[(int) $id])) {
+            $out[(int) $id] = ['id' => (int) $id, 'name' => trim($name)];
         }
     }
-    return array_values(array_unique($ids));
+    return array_values($out);
+}
+
+/** The ids a Tag trait points at (see relationships_itglue_tag_items()). */
+function relationships_itglue_tag_ids($v): array
+{
+    return array_map(static fn (array $t): int => $t['id'], relationships_itglue_tag_items($v));
 }
 
 /** Flexible asset type name -> id, cached for an hour (the list almost never changes). */
@@ -347,6 +364,9 @@ function relationships_itglue_assignments(int $orgId, bool $refresh): array
             'consumed' => (int) relationships_itglue_trait($a, 'Consumed'),
             'unused' => (int) relationships_itglue_trait($a, 'Unused'),
             'contact_ids' => relationships_itglue_tag_ids(relationships_itglue_trait($a, 'Licensed Users')),
+            // Names as written on the license record, so a user shows even when IT Glue's contact list doesn't
+            // include them (archived contacts, shared mailboxes such as "Info Info").
+            'users' => relationships_itglue_tag_items(relationships_itglue_trait($a, 'Licensed Users')),
             'url' => (string) $pick($a, 'resource-url'),
         ];
     }
