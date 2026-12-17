@@ -19,6 +19,12 @@
  * POST ?action=save               { id?, customer_id, title, state } -> { ok, report }
  * POST ?action=delete             { id } -> { ok }   (soft delete)
  * POST ?action=mark_final         { id, document_id, format } -> { ok, report }
+ * POST ?action=upload_image       multipart: customer_id, file -> { ok, image: {id, url, width, height} }
+ * GET  ?action=image&id=N         streams a picture used in a Text / Notes section
+ *
+ * Pictures (added 2026-12-17) live on disk under data/checkin-images/<customer_id>/ -- data/.htaccess
+ * blocks direct access, so they are only ever served by the 'image' action after the login and
+ * territory checks. PNG, JPEG, GIF and WebP up to 15 MB; the editor shrinks large photos first.
  *
  * Same login + territory rules as Customer Documents.
  */
@@ -49,6 +55,23 @@ $pdo->exec('CREATE TABLE IF NOT EXISTS checkin_reports (
     deleted_at TEXT
 )');
 $pdo->exec('CREATE INDEX IF NOT EXISTS idx_checkin_reports_customer ON checkin_reports(customer_id, deleted_at)');
+$pdo->exec('CREATE TABLE IF NOT EXISTS checkin_report_images (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    customer_id INTEGER NOT NULL,
+    stored_filename TEXT NOT NULL,
+    mime TEXT NOT NULL,
+    size_bytes INTEGER NOT NULL,
+    width INTEGER,
+    height INTEGER,
+    original_filename TEXT NOT NULL DEFAULT \'\',
+    uploaded_by_name TEXT NOT NULL DEFAULT \'\',
+    uploaded_at TEXT NOT NULL DEFAULT (datetime(\'now\'))
+)');
+
+function checkin_report_image_dir(int $customerId): string
+{
+    return __DIR__ . '/../data/checkin-images/' . $customerId;
+}
 
 function checkin_report_require_customer(PDO $pdo, ?array $allowedTerritories, int $customerId): array
 {
@@ -115,8 +138,69 @@ if ($action === 'get') {
     relationships_respond(200, ['ok' => true, 'report' => checkin_report_row($row, true)]);
 }
 
+if ($action === 'image') {
+    $stmt = $pdo->prepare('SELECT * FROM checkin_report_images WHERE id = :id');
+    $stmt->execute([':id' => (int) ($_GET['id'] ?? 0)]);
+    $img = $stmt->fetch(PDO::FETCH_ASSOC);
+    if ($img === false) {
+        relationships_respond(404, ['ok' => false, 'error' => 'Picture not found.']);
+    }
+    checkin_report_require_customer($pdo, $allowedTerritories, (int) $img['customer_id']);
+    $path = checkin_report_image_dir((int) $img['customer_id']) . '/' . basename((string) $img['stored_filename']);
+    if (!is_file($path)) {
+        relationships_respond(404, ['ok' => false, 'error' => 'That picture is no longer on the server.']);
+    }
+    while (ob_get_level() > 0) {
+        ob_end_clean();
+    }
+    header('Content-Type: ' . $img['mime']);
+    header('Content-Length: ' . (string) filesize($path));
+    header('X-Content-Type-Options: nosniff');
+    header('Cache-Control: private, max-age=86400');
+    readfile($path);
+    exit;
+}
+
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     relationships_respond(405, ['ok' => false, 'error' => 'Method not allowed.']);
+}
+
+if ($action === 'upload_image') {
+    $customerId = (int) ($_POST['customer_id'] ?? 0);
+    if ($customerId <= 0) {
+        relationships_respond(400, ['ok' => false, 'error' => 'Missing customer_id.']);
+    }
+    checkin_report_require_customer($pdo, $allowedTerritories, $customerId);
+    $file = $_FILES['file'] ?? null;
+    if (!is_array($file) || (int) $file['error'] !== UPLOAD_ERR_OK) {
+        $code = is_array($file) ? (int) $file['error'] : -1;
+        relationships_respond(400, ['ok' => false, 'error' => ($code === UPLOAD_ERR_INI_SIZE || $code === UPLOAD_ERR_FORM_SIZE) ? 'That picture is too large.' : 'The picture did not upload. Please try again.']);
+    }
+    $size = (int) $file['size'];
+    if ($size <= 0 || $size > 15 * 1024 * 1024) {
+        relationships_respond(400, ['ok' => false, 'error' => 'Pictures can be up to 15 MB.']);
+    }
+    // Trust the file's own contents, not its name or the browser's type.
+    $info = @getimagesize($file['tmp_name']);
+    $types = [IMAGETYPE_PNG => ['png', 'image/png'], IMAGETYPE_JPEG => ['jpg', 'image/jpeg'], IMAGETYPE_GIF => ['gif', 'image/gif'], IMAGETYPE_WEBP => ['webp', 'image/webp']];
+    if ($info === false || !isset($types[$info[2]])) {
+        relationships_respond(400, ['ok' => false, 'error' => 'That file is not a PNG, JPEG, GIF or WebP picture.']);
+    }
+    [$ext, $mime] = $types[$info[2]];
+    $dir = checkin_report_image_dir($customerId);
+    if (!is_dir($dir) && !mkdir($dir, 0700, true) && !is_dir($dir)) {
+        relationships_respond(500, ['ok' => false, 'error' => 'Could not create the picture folder.']);
+    }
+    $stored = date('Ymd-His') . '_' . bin2hex(random_bytes(6)) . '.' . $ext;
+    if (!move_uploaded_file($file['tmp_name'], $dir . '/' . $stored)) {
+        relationships_respond(500, ['ok' => false, 'error' => 'Could not save the picture.']);
+    }
+    $orig = mb_substr(trim(basename(str_replace('\\', '/', (string) $file['name']))), 0, 200);
+    $pdo->prepare('INSERT INTO checkin_report_images (customer_id, stored_filename, mime, size_bytes, width, height, original_filename, uploaded_by_name)
+                   VALUES (:c, :s, :m, :z, :w, :h, :o, :u)')
+        ->execute([':c' => $customerId, ':s' => $stored, ':m' => $mime, ':z' => $size, ':w' => (int) $info[0], ':h' => (int) $info[1], ':o' => $orig, ':u' => $user['name']]);
+    $id = (int) $pdo->lastInsertId();
+    relationships_respond(200, ['ok' => true, 'image' => ['id' => $id, 'url' => 'api/checkin-reports.php?action=image&id=' . $id, 'width' => (int) $info[0], 'height' => (int) $info[1]]]);
 }
 
 $data = relationships_read_json_body(2 * 1024 * 1024);

@@ -100,6 +100,29 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .cr-pb-line { flex: 1; text-align: center; font-size: 11px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--faint);
   background: repeating-linear-gradient(90deg, var(--line) 0 8px, transparent 8px 14px) center / 100% 2px no-repeat; }
 
+/* Text / Notes rich editor (2026-12-17) */
+.cr-rt-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px; margin-top: 4px; border: 1px solid var(--line); border-bottom: 0; border-radius: 8px 8px 0 0; background: var(--ctl); }
+.cr-rt-btn { min-width: 30px; height: 28px; padding: 0 8px; border: 1px solid transparent; border-radius: 6px; background: transparent; cursor: pointer; font-size: 13px; color: var(--ink2); }
+.cr-rt-btn:hover:not([disabled]) { background: #fff; border-color: var(--line); }
+.cr-rt-btn.on { background: var(--blue-t); border-color: #b7c7ea; color: var(--blue-d); }
+.cr-rt-btn[disabled] { opacity: .35; cursor: default; }
+.cr-rt-sep { width: 1px; height: 18px; background: var(--line); margin: 0 4px; }
+.cr-rt-status { font-size: 12px; color: var(--muted); margin-left: 6px; }
+.cr-rich-edit { min-height: 110px; border: 1px solid var(--line); border-radius: 0 0 8px 8px; padding: 10px 12px; background: #fff; outline: none; }
+.cr-rich-edit:focus { border-color: #b7c7ea; box-shadow: 0 0 0 3px rgba(47,91,184,.12); }
+.cr-rich-edit:empty::before { content: attr(data-placeholder); color: var(--faint); }
+.cr-rich-edit img { cursor: pointer; }
+.cr-rich-edit img.cr-img-sel { outline: 3px solid var(--blue); outline-offset: 2px; }
+.cr-rich { line-height: 1.55; }
+.cr-rich p { margin: 0 0 10px; }
+.cr-rich h3 { font-family: 'Plus Jakarta Sans', sans-serif; font-size: 16px; font-weight: 800; color: #1F2A44; margin: 14px 0 6px; }
+.cr-rich ul, .cr-rich ol { margin: 0 0 10px; padding-left: 24px; }
+.cr-rich li { margin: 2px 0; }
+.cr-rich img { display: block; max-width: 100%; height: auto; margin: 8px 0 12px; border-radius: 4px; }
+.cr-rich img[data-size="s"] { width: 33%; }
+.cr-rich img[data-size="m"] { width: 60%; }
+.cr-rich img[data-size="l"] { width: 100%; }
+
 /* content parts */
 .cr-p { margin: 6px 0 10px; line-height: 1.55; }
 .cr-p.muted { color: var(--muted); font-size: 12.5px; }

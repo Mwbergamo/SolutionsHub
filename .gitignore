@@ -34,6 +34,8 @@ Thumbs.db
 /relationships/data/*.sqlite-shm
 /relationships/data/risk-scans/
 /relationships/data/documents/
+# Pictures added to Check-in Report Text / Notes sections (added 2026-12-17)
+/relationships/data/checkin-images/
 
 # Same pattern for the Register app's ConnectWise API credentials -- copy
 # register/api/connectwise-config.sample.php to
