@@ -510,6 +510,14 @@
     todoReassigningId: null, // general_todos id currently mid-reassign request
     todoRemovingId: null, // general_todos id currently mid-remove
     todoReassignDraft: {}, // general_todos id (number) -> roster name picked, not yet submitted -- same pattern as riskScanAssignDraft above
+    // "Add to Outlook" on a to-do (added 2026-12-17, api/todo-calendar.php): what the signed-in rep has
+    // already put on their calendar, keyed "general:<id>" / "meeting:<id>" -> { start_local, end_local },
+    // plus the one open picker (key), its draft { date, start, minutes }, and its save state.
+    todoCalendar: {},
+    todoCalOpenKey: null,
+    todoCalDraft: null,
+    todoCalSaving: false,
+    todoCalError: null,
 
     // Risk-scan file uploads (api/risk-scans.php) -- added 2026-09-23 per
     // Michael: a service team member uploads a customer's risk-scan zip
@@ -715,6 +723,7 @@
       loadLayout();
       loadOverview();
       loadGlobalTodos();
+      loadTodoCalendarStatus();
       if (!openFromLink()) openViewFromLink();
     }).catch(function () {
       window.location.href = 'login.html?next=' + encodeURIComponent('index.html');
@@ -6984,6 +6993,173 @@
     '</div>';
   }
 
+  // ---- "Add to Outlook" on a to-do (added 2026-12-17 per Michael: "a quick
+  // button on each To-Do that allows the rep to add that item to their
+  // outlook calendar") -- api/todo-calendar.php puts a block on the signed-in
+  // rep's own Outlook calendar; adding the same to-do again moves it. Shown on
+  // open to-dos only: the customer's To-Do List, its Meeting To-Dos, and the
+  // rep's own To-Dos screen.
+
+  function todoCalKey(source, id) { return (source === 'general' ? 'general' : 'meeting') + ':' + id; }
+
+  function loadTodoCalendarStatus() {
+    apiGet('api/todo-calendar.php?action=status').then(function (r) {
+      if (!r.data || !r.data.ok) return;
+      var map = {};
+      (r.data.events || []).forEach(function (ev) { map[todoCalKey(ev.source, ev.todo_id)] = ev; });
+      state.todoCalendar = map;
+      render();
+    }).catch(function () {});
+  }
+
+  function todoCalPad(n) { return (n < 10 ? '0' : '') + n; }
+
+  function todoCalLocalYmd(d) {
+    return d.getFullYear() + '-' + todoCalPad(d.getMonth() + 1) + '-' + todoCalPad(d.getDate());
+  }
+
+  // "2026-12-18T09:00:00" -> "Fri, Dec 18 · 9:00 AM"
+  function fmtTodoCalWhen(startLocal) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(startLocal || '');
+    if (!m) return '';
+    var d = new Date(+m[1], +m[2] - 1, +m[3]);
+    var days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    var months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    var h = +m[4];
+    return days[d.getDay()] + ', ' + months[d.getMonth()] + ' ' + d.getDate() + ' · ' + ((h % 12) || 12) + ':' + m[5] + ' ' + (h < 12 ? 'AM' : 'PM');
+  }
+
+  // Picker defaults: an existing block's own time; otherwise the due date (today if it's past or
+  // missing) at 9:00 AM, or the next half hour when that's today and 9:00 has gone by.
+  function todoCalDefaultDraft(t, key) {
+    var existing = state.todoCalendar[key];
+    if (existing) {
+      var mins = Math.round((Date.parse(existing.end_local) - Date.parse(existing.start_local)) / 60000);
+      return { date: existing.start_local.slice(0, 10), start: existing.start_local.slice(11, 16), minutes: String(mins > 0 ? mins : 30) };
+    }
+    var now = new Date();
+    var today = todoCalLocalYmd(now);
+    var date = (t.due_date && t.due_date.slice(0, 10) >= today) ? t.due_date.slice(0, 10) : today;
+    var start = '09:00';
+    if (date === today) {
+      var next = new Date(now.getTime());
+      next.setSeconds(0, 0);
+      next.setMinutes(next.getMinutes() < 30 ? 30 : 60);
+      if (next.getHours() >= 9 && todoCalLocalYmd(next) === today) {
+        start = todoCalPad(next.getHours()) + ':' + todoCalPad(next.getMinutes());
+      } else if (todoCalLocalYmd(next) !== today) {
+        var tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+        date = todoCalLocalYmd(tomorrow);
+      }
+    }
+    return { date: date, start: start, minutes: '30' };
+  }
+
+  // The small button on a to-do row. Its own data-action, so on a clickable row (the rep's To-Dos
+  // screen) it opens the picker instead of the customer.
+  function todoCalButtonHtml(t, source) {
+    if (t.completed_at) return '';
+    var key = todoCalKey(source, t.id);
+    var on = state.todoCalendar[key];
+    var icon = '<svg class="todo-cal-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M16 3v4M8 3v4M3 10h18"></path></svg>';
+    var label = on ? 'On Outlook · ' + escapeHtml(fmtTodoCalWhen(on.start_local)) : 'Add to Outlook';
+    var title = on ? 'On your Outlook calendar. Click to move it.' : 'Put this to-do on your Outlook calendar';
+    return '<button type="button" class="vendor-field-btn secondary small todo-cal-btn' + (on ? ' on-cal' : '') + (state.todoCalOpenKey === key ? ' open' : '') + '" data-action="todo-cal-open" data-source="' + (source === 'general' ? 'general' : 'meeting') + '" data-todo="' + t.id + '" title="' + title + '">' + icon + label + '</button>';
+  }
+
+  // The day / start / length picker, shown under the row whose button was clicked.
+  function todoCalPickerHtml(t, source) {
+    var key = todoCalKey(source, t.id);
+    if (state.todoCalOpenKey !== key || !state.todoCalDraft || t.completed_at) return '';
+    var d = state.todoCalDraft;
+    var on = !!state.todoCalendar[key];
+    var lengths = [[15, '15 min'], [30, '30 min'], [45, '45 min'], [60, '1 hour'], [90, '1½ hours'], [120, '2 hours']];
+    var src = source === 'general' ? 'general' : 'meeting';
+    return '<div class="todo-cal-pop">' +
+      '<div class="todo-cal-pop-title">' + (on ? 'Move it on your Outlook calendar' : 'Add to your Outlook calendar') + '</div>' +
+      '<div class="todo-cal-pop-fields">' +
+        '<label class="todo-cal-field"><span>Day</span><input type="date" class="meeting-form-input small" data-todo-cal-field="date" value="' + escapeHtml(d.date) + '"></label>' +
+        '<label class="todo-cal-field"><span>Start</span><input type="time" step="900" class="meeting-form-input small" data-todo-cal-field="start" value="' + escapeHtml(d.start) + '"></label>' +
+        '<label class="todo-cal-field"><span>Length</span><select class="meeting-form-select small" data-todo-cal-field="minutes">' +
+          lengths.map(function (l) { return '<option value="' + l[0] + '"' + (String(l[0]) === String(d.minutes) ? ' selected' : '') + '>' + l[1] + '</option>'; }).join('') +
+        '</select></label>' +
+      '</div>' +
+      (state.todoCalError ? '<div class="todo-cal-pop-error">' + escapeHtml(state.todoCalError) + '</div>' : '') +
+      '<div class="todo-cal-pop-actions">' +
+        '<button type="button" class="vendor-field-btn primary small" data-action="todo-cal-save" data-source="' + src + '" data-todo="' + t.id + '"' + (state.todoCalSaving ? ' disabled' : '') + '>' + (state.todoCalSaving ? 'Adding…' : (on ? 'Move it' : 'Add to calendar')) + '</button>' +
+        '<button type="button" class="vendor-field-btn secondary small" data-action="todo-cal-cancel"' + (state.todoCalSaving ? ' disabled' : '') + '>Cancel</button>' +
+      '</div>' +
+    '</div>';
+  }
+
+  // Keeps the picker's values across re-renders (bound once on root, like onTodoReassignSelectChange).
+  function onTodoCalFieldChange(ev) {
+    var el = ev.target;
+    var field = el.getAttribute && el.getAttribute('data-todo-cal-field');
+    if (!field || !state.todoCalDraft) return;
+    state.todoCalDraft[field] = el.value;
+  }
+
+  // Finds the to-do row data for a button (customer lists, meeting tasks, the rep's To-Dos screen).
+  function findTodoForCalendar(source, id) {
+    var found = null;
+    function scan(list, src) {
+      (list || []).forEach(function (t) {
+        if (!found && t.id === id && (t.source || src) === source) found = t;
+      });
+    }
+    if (state.todoList) { scan(state.todoList.open_todos); }
+    (state.meetings || []).forEach(function (m) { scan(m.tasks, 'meeting'); });
+    if (state.repTodosData) { scan(state.repTodosData.open_tasks); }
+    return found;
+  }
+
+  function openTodoCalendarPicker(source, id) {
+    var key = todoCalKey(source, id);
+    if (state.todoCalOpenKey === key) {
+      state.todoCalOpenKey = null;
+      state.todoCalDraft = null;
+      state.todoCalError = null;
+      render();
+      return;
+    }
+    var t = findTodoForCalendar(source, id) || { id: id, due_date: null };
+    state.todoCalOpenKey = key;
+    state.todoCalDraft = todoCalDefaultDraft(t, key);
+    state.todoCalError = null;
+    state.todoCalSaving = false;
+    render();
+  }
+
+  function saveTodoCalendar(source, id) {
+    var d = state.todoCalDraft;
+    if (!d || state.todoCalSaving) return;
+    if (!d.date || !d.start) {
+      state.todoCalError = 'Pick a day and a start time.';
+      render();
+      return;
+    }
+    state.todoCalSaving = true;
+    state.todoCalError = null;
+    render();
+    apiPost('api/todo-calendar.php?action=add', { source: source, todo_id: id, date: d.date, start: d.start, minutes: parseInt(d.minutes, 10) }).then(function (r) {
+      state.todoCalSaving = false;
+      if (!r.data || !r.data.ok) {
+        state.todoCalError = (r.data && r.data.error) || 'Couldn’t add it to Outlook.';
+        render();
+        return;
+      }
+      state.todoCalendar[todoCalKey(source, id)] = r.data.event;
+      state.todoCalOpenKey = null;
+      state.todoCalDraft = null;
+      render();
+    }).catch(function () {
+      state.todoCalSaving = false;
+      state.todoCalError = 'Couldn’t reach the server. Try again.';
+      render();
+    });
+  }
+
   // One merged to-do row -- same visual pattern as meetingTaskItemHtml()
   // below (the "same formatting as the Check-list items" rule), plus a
   // "From meeting" tag for meeting-sourced rows and reassign/remove
@@ -7029,8 +7205,12 @@
         '</select>' +
         '<button type="button" class="vendor-field-btn secondary small" data-action="todo-reassign" data-todo="' + t.id + '" data-customer="' + customerId + '" ' + (reassigning ? 'disabled' : '') + '>' + (reassigning ? '…' : 'Reassign') + '</button>' +
         '<button type="button" class="vendor-field-btn secondary small" data-action="todo-remove" data-todo="' + t.id + '" data-customer="' + customerId + '" ' + (removing ? 'disabled' : '') + '>' + (removing ? '…' : 'Remove') + '</button>' +
+        todoCalButtonHtml(t, 'general') +
       '</div>';
+    } else if (!isDone) {
+      html += '<div class="todo-row-actions">' + todoCalButtonHtml(t, t.source) + '</div>';
     }
+    html += todoCalPickerHtml(t, isGeneral ? 'general' : 'meeting');
 
     return html;
   }
@@ -8670,7 +8850,8 @@
         '<div class="checklist-step-label">' + escapeHtml(t.description) + cwWarn + emailWarn + cwCloseWarn + '</div>' +
         '<div class="checklist-step-meta">' + metaLine + '</div>' +
       '</div>' +
-    '</label>';
+    '</label>' +
+    (isDone ? '' : '<div class="todo-row-actions">' + todoCalButtonHtml(t, 'meeting') + '</div>' + todoCalPickerHtml(t, 'meeting'));
   }
 
   // The separate box "under the Cross-Sell Opportunities box" Michael
@@ -8948,8 +9129,9 @@
       '</div>' +
       (isDone
         ? '<div class="global-todo-item-done-meta">✓ ' + escapeHtml(t.completed_by_name) + ' — ' + escapeHtml(fmtTimestamp(t.completed_at)) + '</div>'
-        : '<div class="global-todo-item-go">Open →</div>') +
-    '</div>';
+        : todoCalButtonHtml(t, isGeneral ? 'general' : 'meeting') + '<div class="global-todo-item-go">Open →</div>') +
+    '</div>' +
+    todoCalPickerHtml(t, isGeneral ? 'general' : 'meeting');
   }
 
   // Click-to-open attributes for a rep-todos row or calendar entry: a
@@ -10285,7 +10467,16 @@
     if (!el) return;
     var action = el.getAttribute('data-action');
 
-    if (action === 'select-customer') {
+    if (action === 'todo-cal-open') {
+      openTodoCalendarPicker(el.getAttribute('data-source'), parseInt(el.getAttribute('data-todo'), 10));
+    } else if (action === 'todo-cal-save') {
+      saveTodoCalendar(el.getAttribute('data-source'), parseInt(el.getAttribute('data-todo'), 10));
+    } else if (action === 'todo-cal-cancel') {
+      state.todoCalOpenKey = null;
+      state.todoCalDraft = null;
+      state.todoCalError = null;
+      render();
+    } else if (action === 'select-customer') {
       selectCustomer(el.getAttribute('data-id'));
     } else if (action === 'change-customer') {
       state.selectedCustomer = null;
@@ -11104,6 +11295,8 @@
   root.addEventListener('change', onProspectFilterCommit);
   root.addEventListener('change', onRiskScanAssignSelectChange);
   root.addEventListener('change', onTodoReassignSelectChange);
+  root.addEventListener('input', onTodoCalFieldChange);
+  root.addEventListener('change', onTodoCalFieldChange);
   root.addEventListener('change', onProjectAssignSelectChange);
   root.addEventListener('change', onProjectStatusFilterChange);
   root.addEventListener('change', onProjectSortSelectChange);

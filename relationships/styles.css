@@ -4187,3 +4187,28 @@ table.top-clients-table tr:first-child td { font-weight: 600; }
 .recs-fit-btn:disabled { opacity: .5; cursor: default; }
 .recs-removed-toggle { margin-top: 14px; background: none; border: none; color: #5A6275; font-size: 13px; font-weight: 700; cursor: pointer; padding: 4px 0; font-family: inherit; }
 .recs-list-removed { margin-top: 6px; }
+
+/* ---- "Add to Outlook" on a to-do (added 2026-12-17) -- button on each open
+   to-do row + the day/start/length picker under it. See todoCalButtonHtml()
+   / todoCalPickerHtml() in app.js. */
+.todo-cal-btn { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; flex: 0 0 auto; }
+.todo-cal-btn .todo-cal-icon { flex: none; }
+.todo-cal-btn.on-cal { color: #2F5BB8; border-color: #BFD0F0; background: #F3F6FD; }
+.todo-cal-btn.open { border-color: #2F5BB8; }
+.global-todo-item .todo-cal-btn { margin-left: auto; }
+.todo-cal-pop {
+  margin: 2px 0 10px 32px;
+  padding: 12px 14px;
+  background: #F6F8FB;
+  border: 1px solid #D6DCE7;
+  border-radius: 8px;
+}
+.global-todo-list .todo-cal-pop { margin-left: 6px; }
+.todo-cal-pop-title { font-size: 12px; font-weight: 700; color: #1B2030; margin-bottom: 8px; }
+.todo-cal-pop-fields { display: flex; flex-wrap: wrap; gap: 10px; }
+.todo-cal-field { display: flex; flex-direction: column; gap: 3px; font-size: 10.5px; font-weight: 700; color: #5A6275; text-transform: uppercase; letter-spacing: .04em; }
+.todo-cal-field input, .todo-cal-field select { min-height: 32px; text-transform: none; letter-spacing: normal; font-weight: 400; }
+.todo-cal-field input[type="date"] { width: 150px; }
+.todo-cal-field input[type="time"] { width: 120px; }
+.todo-cal-pop-error { margin-top: 8px; font-size: 12px; color: #B23A45; }
+.todo-cal-pop-actions { display: flex; gap: 6px; margin-top: 10px; }

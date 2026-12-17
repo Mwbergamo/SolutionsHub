@@ -1711,6 +1711,23 @@ function relationships_migrate(PDO $pdo): void
             PRIMARY KEY (digest_date, recipient_email)
         )
     SQL);
+    // "Add to Outlook" on a to-do (todo-calendar-core.php) -- added 2026-12-17 per Michael. One row per
+    // to-do per rep: the Outlook event it made on that rep's own calendar, so adding it again moves the
+    // event instead of making a second one. source = 'general' (general_todos) | 'meeting' (meeting_tasks).
+    // start_local/end_local are Eastern wall-clock "YYYY-MM-DDTHH:MM:SS".
+    $pdo->exec(<<<'SQL'
+        CREATE TABLE IF NOT EXISTS todo_calendar_events (
+            source TEXT NOT NULL,
+            todo_id INTEGER NOT NULL,
+            user_email TEXT NOT NULL,
+            event_id TEXT NOT NULL,
+            start_local TEXT NOT NULL,
+            end_local TEXT NOT NULL,
+            updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+            PRIMARY KEY (source, todo_id, user_email)
+        )
+    SQL);
+    $pdo->exec('CREATE INDEX IF NOT EXISTS idx_todo_calendar_events_user ON todo_calendar_events(user_email)');
 }
 
 /**
