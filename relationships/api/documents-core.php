@@ -79,7 +79,7 @@ function relationships_document_types(): array
 
 function relationships_document_categories(): array
 {
-    return ['General', 'Contract', 'Proposal / Quote', 'Network Diagram', 'Invoice / Billing', 'Meeting Notes', 'Assessment / Report', 'Other'];
+    return ['General', 'Contract', 'Proposal / Quote', 'Network Diagram', 'Invoice / Billing', 'Meeting Notes', 'Assessment / Report', 'Check-in Report', 'Other'];
 }
 
 function relationships_document_dir(int $customerId): string

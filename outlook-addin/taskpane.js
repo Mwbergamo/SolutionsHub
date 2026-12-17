@@ -31,7 +31,7 @@
   var LS_NAME = 'sendToRelationships_name';
   var LS_EMAIL = 'sendToRelationships_email';
 
-  var DOCUMENT_CATEGORIES = ['General', 'Contract', 'Proposal / Quote', 'Network Diagram', 'Invoice / Billing', 'Meeting Notes', 'Assessment / Report', 'Other'];
+  var DOCUMENT_CATEGORIES = ['General', 'Contract', 'Proposal / Quote', 'Network Diagram', 'Invoice / Billing', 'Meeting Notes', 'Assessment / Report', 'Check-in Report', 'Other'];
 
   var root = document.getElementById('app-root');
   var dialog = null;

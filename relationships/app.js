@@ -1597,7 +1597,7 @@
   // Added 2026-10-02 per Michael -- see documents.php's file header. Same
   // load/reset/upload/retry pattern as Risk Scans above.
 
-  var DOCUMENT_CATEGORIES = ['General', 'Contract', 'Proposal / Quote', 'Network Diagram', 'Invoice / Billing', 'Meeting Notes', 'Assessment / Report', 'Other'];
+  var DOCUMENT_CATEGORIES = ['General', 'Contract', 'Proposal / Quote', 'Network Diagram', 'Invoice / Billing', 'Meeting Notes', 'Assessment / Report', 'Check-in Report', 'Other'];
   var DOCUMENT_ACCEPT = '.pdf,.doc,.docx,.xls,.xlsx,.xlsm,.csv,.ppt,.pptx,.txt,.rtf,.odt,.ods,.msg,.eml,.png,.jpg,.jpeg,.gif,.vsd,.vsdx,.zip';
 
   function resetDocumentsState() {
@@ -8081,6 +8081,8 @@
       '<div class="customer-header-right">' +
         (detail.customer.connectwise_id ? '<span data-favorite-mount data-favorite-app="relationships" data-favorite-label="' + escapeHtml(detail.customer.name) + '" data-favorite-url="relationships/?cw_company=' + encodeURIComponent(detail.customer.connectwise_id) + '"></span>' : '') +
         '<button class="print-summary-btn" type="button" data-action="open-print-summary">Print Service Summary</button>' +
+        // Customer Check-in Report Writer (2026-12-17) -- see checkin-report.js.
+        '<a class="print-summary-btn" style="text-decoration:none;display:inline-block;" href="checkin-report.html?customer=' + encodeURIComponent(detail.customer.id) + '" target="_blank" rel="noopener">Check-in Report</a>' +
         (detail.customer.connectwise_id ? '<a class="print-summary-btn" style="text-decoration:none;display:inline-block;" href="../collections/index.html?cw_company=' + encodeURIComponent(detail.customer.connectwise_id) + '" target="_blank" rel="noopener">Open Balance Report</a>' : '') +
         '<button class="change-customer-btn' + (state.layoutEdit ? ' layout-edit-on' : '') + '" type="button" data-action="layout-edit-toggle">' + (state.layoutEdit ? 'Done editing' : 'Edit view') + '</button>' +
         '<button class="change-customer-btn" type="button" data-action="change-customer">Search a different customer</button>' +
