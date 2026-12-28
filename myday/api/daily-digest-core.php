@@ -10,6 +10,12 @@
  *
  *   DO TODAY      past-due to-dos (general + meeting to-dos assigned to the
  *                 rep) and PeopleFirst customers with no check-in in 90+ days
+ *   PROFITABILITY accounts whose agreement is losing money this year, or whose
+ *                 Non-Billed Agreement Hours jumped last month. Added 2026-12-28
+ *                 per Michael; rules in finance_recap_alerts()
+ *                 (relationships/api/finance-recap-core.php). Goes to the
+ *                 account's Client Coordinator and territory manager, who can
+ *                 all open the Billing Recap card. Left out when there are none.
  *   PREP FOR      the rep's meetings in the next 7 days that have open to-dos
  *   OPEN TO-DOS   every other open to-do (general + meeting, dated or not) on
  *                 the accounts the person is Client Coordinator or territory
@@ -67,6 +73,7 @@ require_once __DIR__ . '/../../relationships/api/_util.php';
 require_once __DIR__ . '/../../relationships/api/catalog.php';
 require_once __DIR__ . '/../../relationships/api/territory-access.php';
 require_once __DIR__ . '/../../relationships/api/sherweb-core.php';
+require_once __DIR__ . '/../../relationships/api/finance-recap-core.php';
 
 const DAILY_DIGEST_PORTAL_URL = 'https://portal.codebluetechnology.com';
 const DAILY_DIGEST_LOGO_URL = 'https://portal.codebluetechnology.com/assets/email/codeblue-logo.png';
@@ -74,6 +81,7 @@ const DAILY_DIGEST_CHECKIN_DAYS = 90;   // a PeopleFirst client needs a check-in
 const DAILY_DIGEST_LOOKAHEAD_DAYS = 30; // "coming due" window for check-ins (M365 uses Sherweb's warning_days)
 const DAILY_DIGEST_MEETING_DAYS = 7;    // meetings this far ahead show under Prep For
 const DAILY_DIGEST_NO_COORDINATOR = 'No coordinator';
+const DAILY_DIGEST_PROFIT_LIMIT = 10; // accounts listed under Profitability per email
 const DAILY_DIGEST_OPEN_TODO_LIMIT = 40; // open to-dos listed per email before "See all"
 
 /* ------------------------------------------------------------------ dates */
@@ -227,6 +235,7 @@ function daily_digest_blank_person(string $name, ?array $recipient): array
         'is_recipient' => $recipient !== null,
         'past_due' => [],
         'pf_overdue' => [],
+        'profit' => [],
         'meetings' => [],
         'account_todos' => [],
         'upcoming' => [],
@@ -400,6 +409,44 @@ function daily_digest_build(PDO $pdo, ?string $today = null): array
         }
     }
 
+    // ---- Profitability alerts: coordinator + territory manager --------------------------------
+    // Never lets a Billing Recap problem stop the email: the team version says the alerts are paused.
+    $profit = [];
+    $profitNote = null;
+    try {
+        $recap = $GLOBALS['daily_digest_recap_pdo'] ?? finance_recap_db();
+        $profitNote = finance_recap_alerts_blocked($recap);
+        $rows = $profitNote !== null ? [] : $pdo->query(
+            "SELECT c.name, c.connectwise_id, c.billing_cadence, c.territory_name, c.coordinator_name, c.coordinator_identifier FROM customers c
+              WHERE {$activeCustomer} AND COALESCE(c.is_prospect_only, 0) = 0 AND c.connectwise_id GLOB '[0-9]*'"
+        )->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($rows as $c) {
+            $alerts = finance_recap_alerts($recap, (int) $c['connectwise_id'], $c['billing_cadence'] === 'annual', $today);
+            if ($alerts === null) {
+                continue;
+            }
+            $item = ['customer_name' => (string) $c['name'], 'customer_url' => daily_digest_customer_url($c['connectwise_id'])] + $alerts;
+            $owners = array_values(array_unique(array_merge(
+                array_diff(daily_digest_owners($c['coordinator_name'], $c['coordinator_identifier'], $recipients), [DAILY_DIGEST_NO_COORDINATOR]),
+                $managers[(string) $c['territory_name']] ?? []
+            )));
+            $profit[] = $item + ['owners' => $owners];
+            foreach ($owners as $o) {
+                $people[$person((string) $o)]['profit'][] = $item;
+            }
+        }
+    } catch (Throwable $e) {
+        error_log('[daily-digest] profitability alerts failed: ' . $e->getMessage());
+        $profitNote = 'the Billing Recap could not be read';
+        $profit = [];
+        foreach (array_keys($people) as $n) {
+            $people[$n]['profit'] = [];
+        }
+    }
+    // Biggest loss first, then the biggest jump in hours.
+    $byLoss = static fn (array $a, array $b): int => [$b['loss']['amount'] ?? 0, $b['hours']['percent'] ?? 0, $a['customer_name']] <=> [$a['loss']['amount'] ?? 0, $a['hours']['percent'] ?? 0, $b['customer_name']];
+    usort($profit, $byLoss);
+
     // ---- PeopleFirst check-ins (90-day rule), by Client Coordinator ---------------------------
     $pf = $pdo->query(
         "SELECT c.name, c.connectwise_id, c.last_client_checkin_at, c.coordinator_name, c.coordinator_identifier
@@ -462,6 +509,7 @@ function daily_digest_build(PDO $pdo, ?string $today = null): array
     usort($openTodos, $byDue);
     foreach ($people as &$p) {
         usort($p['past_due'], static fn (array $a, array $b): int => [$b['days_late'], $a['customer_name']] <=> [$a['days_late'], $b['customer_name']]);
+        usort($p['profit'], $byLoss);
         usort($p['account_todos'], $byDue); // soonest (or most overdue) first, undated last
         // Never-logged first, then longest since.
         usort($p['pf_overdue'], static fn (array $a, array $b): int => [$b['days_since'] ?? PHP_INT_MAX, $a['customer_name']] <=> [$a['days_since'] ?? PHP_INT_MAX, $b['customer_name']]);
@@ -474,6 +522,8 @@ function daily_digest_build(PDO $pdo, ?string $today = null): array
         'people' => $people,
         'recipients' => $recipients,
         'open_todos' => $openTodos,
+        'profit' => $profit,
+        'profit_note' => $profitNote,
         'm365_window' => (int) $renewals['warning_days'],
     ];
 }
@@ -611,6 +661,42 @@ function daily_digest_section_do_today(array $pastDue, array $pfOverdue, bool $t
         $html .= daily_digest_list($rows, '#F1C9CD', '#F6DFE2', $limit !== null ? daily_digest_more(count($pfOverdue), $limit, 'customers') : null);
     }
     return $html . '</td></tr>';
+}
+
+/** PROFITABILITY: one row per account. Items carry 'owners' in the team version. */
+function daily_digest_section_profit(array $items, bool $team, ?string $note = null): string
+{
+    $html = daily_digest_tier('PROFITABILITY', '#B23A45', $team ? 'Agreements across the team, biggest loss first' : 'Your accounts, biggest loss first');
+    $html .= '<tr><td style="padding:0 32px;">';
+    if ($note !== null) {
+        return $html . daily_digest_empty('Paused today: ' . $note . '.') . '</td></tr>';
+    }
+    if ($items === []) {
+        return $html . daily_digest_empty('No agreements losing money, and no jumps in agreement hours.') . '</td></tr>';
+    }
+    $rows = [];
+    foreach (array_slice($items, 0, DAILY_DIGEST_PROFIT_LIMIT) as $i) {
+        $why = [];
+        if ($i['loss'] !== null) {
+            $why[] = 'Agreement cost $' . number_format($i['loss']['cost'], 0) . ' against $' . number_format($i['loss']['revenue'], 0) . ' billed, ' . daily_digest_e($i['loss']['period']);
+        }
+        if ($i['hours'] !== null) {
+            $why[] = daily_digest_e($i['hours']['month']) . ': <b style="color:#8A5A00;">' . number_format($i['hours']['hours'], 1) . ' non-billed agreement hours</b>, ' . $i['hours']['percent'] . '% above the usual ' . number_format($i['hours']['usual'], 1);
+        }
+        if ($team) {
+            $why[] = '<b style="color:#3A4357;">' . daily_digest_e($i['owners'] === [] ? DAILY_DIGEST_NO_COORDINATOR : implode(', ', $i['owners'])) . '</b>';
+        }
+        $rows[] = [
+            daily_digest_link($i['customer_url'], $i['customer_name']),
+            implode('<br>', $why),
+            $i['loss'] !== null ? '-$' . number_format($i['loss']['amount'], 0) . ' (' . number_format($i['loss']['margin'], 1) . '%)' : '+' . $i['hours']['percent'] . '% hours',
+            $i['loss'] !== null ? '#B23A45' : '#8A5A00',
+        ];
+    }
+    $html .= daily_digest_list($rows, '#F1C9CD', '#F6DFE2');
+    $more = count($items) - count($rows);
+    return $html . '<div style="' . DAILY_DIGEST_FONT . 'font-size:11.5px;color:#5B6478;margin-top:6px;">' . ($more > 0 ? 'And ' . daily_digest_plural($more, 'more account') . '. ' : '') .
+        'Completed months only, calculated from ConnectWise records. See the Billing Recap card on the customer for the full picture.</div></td></tr>';
 }
 
 function daily_digest_meeting_when(array $m, string $today): string
@@ -764,7 +850,7 @@ function daily_digest_page(string $title, string $dateLine, string $headline, st
 
         '<tr><td style="padding:30px 32px 28px 32px;">' . $btnHtml . '</td></tr>' .
         '<tr><td style="padding:16px 32px;background:#F6F8FB;border-top:1px solid #DFE3EC;' . DAILY_DIGEST_FONT . 'font-size:11px;line-height:1.5;color:#5B6478;">' .
-        'Sent each weekday morning from Clyde. Data from ConnectWise and Sherweb as of the last sync.' .
+        'Sent each weekday morning from Clyde. May include margin figures: please don\'t forward outside CodeBlue. Data from ConnectWise and Sherweb as of the last sync.' .
         '</td></tr>' .
         '</table></td></tr></table></body></html>';
 }
@@ -777,6 +863,10 @@ function daily_digest_tagged(array $items, ?string $owner): array
 
 function daily_digest_headline_rep(array $p): string
 {
+    $n = count($p['profit']);
+    if ($n > 0) {
+        return daily_digest_headline_rep(['profit' => []] + $p) . ' ' . ($n === 1 ? '1 account needs' : $n . ' accounts need') . ' a look at profitability.';
+    }
     $c = daily_digest_counts($p);
     if ($c['account_todos'] > 0) {
         // The Open To-Dos section can hold other people's late to-dos, so only speak for this person's own.
@@ -792,10 +882,11 @@ function daily_digest_headline_rep(array $p): string
     return $p['first_name'] . ', you have ' . daily_digest_plural($c['today'], 'thing') . ' to clear today and ' . $c['coming'] . ' coming up.';
 }
 
-/** The four sections for one person (their own items). */
+/** The sections for one person (their own items). */
 function daily_digest_rep_sections(array $p, string $today, int $m365Window): string
 {
     return daily_digest_section_do_today(daily_digest_tagged($p['past_due'], null), daily_digest_tagged($p['pf_overdue'], null), false) .
+        ($p['profit'] !== [] ? daily_digest_section_profit($p['profit'], false) : '') .
         daily_digest_section_prep(daily_digest_tagged($p['meetings'], null), $today, false, $p['name']) .
         daily_digest_section_open_todos($p['account_todos'], $p['name'], DAILY_DIGEST_OPEN_TODO_LIMIT) .
         daily_digest_section_next(daily_digest_tagged($p['upcoming'], null), false, $m365Window);
@@ -917,12 +1008,13 @@ function daily_digest_oversight_email(array $data, string $name, int $limit = 5)
     $body = '<tr><td style="padding:24px 32px 0 32px;">' . daily_digest_subhead('Team scoreboard') . $board .
         '<div style="' . DAILY_DIGEST_FONT . 'font-size:11.5px;color:#5B6478;margin-top:6px;">' . daily_digest_e($boardNote) . '</div></td></tr>' .
         daily_digest_section_do_today($pastDue, $pf, true, $limit) .
+        daily_digest_section_profit($data['profit'], true, $data['profit_note']) .
         daily_digest_section_prep($meetings, $today, true, null, $limit) .
         daily_digest_section_open_todos($data['open_todos'], null, $limit * 3) .
         daily_digest_section_next($upcoming, true, $data['m365_window'], $limit) .
         '<tr><td style="padding:34px 32px 0 32px;"><div style="border-top:2px solid #1A2233;padding-top:16px;' . DAILY_DIGEST_FONT . 'font-size:18px;font-weight:700;color:#1A2233;">Your own items</div>' .
         '<div style="' . DAILY_DIGEST_FONT . 'font-size:13px;color:#5B6478;margin-top:4px;">' . daily_digest_e(daily_digest_headline_rep($me)) . '</div></td></tr>' .
-        (daily_digest_counts($me)['today'] + daily_digest_counts($me)['coming'] + daily_digest_counts($me)['account_todos'] > 0 ? daily_digest_rep_sections($me, $today, $data['m365_window']) : '');
+        (daily_digest_counts($me)['today'] + daily_digest_counts($me)['coming'] + daily_digest_counts($me)['account_todos'] + count($me['profit']) > 0 ? daily_digest_rep_sections($me, $today, $data['m365_window']) : '');
 
     $headline = $me['first_name'] . ', the team has ' . daily_digest_plural($teamToday, 'thing') . ' to clear today and ' . $teamComing . ' coming up.';
     $html = daily_digest_page(

@@ -3,6 +3,8 @@
  * Fields: date (YYYY-MM-DD), title, text (1-2 sentences), articles [article ids to link].
  */
 window.HELP_CHANGELOG = [
+  { date: '2026-12-28', title: 'Daily Digest: profitability alerts', text: 'The Daily Digest email now flags accounts whose agreement is losing money this year, and accounts whose Non-Billed Agreement Hours last month were at least 25% above their usual month. Client Coordinators and territory managers see their own accounts.', articles: [] },
+  { date: '2026-12-28', title: 'Billing Recap on each customer', text: 'Client Coordinators, territory managers and Client Finance now see ConnectWise\'s Company Finance Recap on the customer page: revenue, hours, cost and gross profit, with agreements shown separately.', articles: [] },
   { date: '2026-12-28', title: 'Daily Digest: open to-dos on your accounts', text: 'The Daily Digest email now has an Open To-Dos section with every open general and meeting to-do on the accounts you are Client Coordinator or territory manager for, whoever it is assigned to, plus your own. It is grouped by account, most urgent first.', articles: [] },
   { date: '2026-12-28', title: 'Add a to-do to any customer without a meeting', text: 'The Meeting To-Dos box on each customer is now To-Dos, with its own + Add To-Do button. It shows general to-dos and meeting to-dos together, soonest due first. General and meeting to-dos can now be assigned to anyone with a ConnectWise login.', articles: ['rel-general-todos', 'rel-meeting-todos'] },
   { date: '2026-12-28', title: 'Outlook add-in: Assigned to list fixed', text: 'The Assigned to list on Create a To-Do could come up empty. It now fills in as soon as the names load, and offers Try again if they can\'t be loaded.', articles: ['rel-outlook-addin'] },

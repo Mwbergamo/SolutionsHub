@@ -8470,7 +8470,7 @@
       return h + '<div class="roster-empty">' + (sync ? 'The first sync covers about two years for every customer. Keep this page open.' : !state.user.can_sync_finance_recap ? 'Not synced yet. Check back tomorrow.' : 'Not synced yet. Press Sync to pull about two years of time, invoices and products from ConnectWise, or wait for tonight’s sync.') + '</div></div>';
     }
     var notes = [];
-    if (!d.matched) notes.push('These numbers haven’t been checked against ConnectWise’s own Recap yet. Use ConnectWise for decisions until this note is gone.');
+    if (!d.matched) notes.push('Matched to ConnectWise’s own Recap for Koalafi only so far. Check ConnectWise before making decisions on other customers.');
     if (d.sync.never_synced) notes.push('Some months haven’t synced yet, so totals are incomplete.');
     if (d.sync.failed) notes.push(d.sync.failed + ' part(s) of the last sync failed and may be out of date (' + escapeHtml(d.sync.last_error || '') + ').');
     var missing = Math.max.apply(null, Object.keys(d.recap.missing_cost).map(function (k) { return d.recap.missing_cost[k].hours; }));

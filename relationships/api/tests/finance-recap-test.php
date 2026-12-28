@@ -36,18 +36,22 @@ $cw = [
         ['id' => 9, 'company' => null, 'timeStart' => '2026-12-06T15:00:00Z'],    // internal time
     ],
     '/finance/invoices' => [
+        ['id' => 103, 'date' => '2026-04-01T00:00:00Z', 'company' => ['id' => 5], 'type' => 'Agreement', 'applyToType' => 'Agreement', 'total' => 1120, 'subtotal' => 1120],
+        ['id' => 104, 'date' => '2025-06-01T00:00:00Z', 'company' => ['id' => 5], 'type' => 'Agreement', 'applyToType' => 'Agreement', 'total' => 300, 'subtotal' => 300],
         ['id' => 100, 'date' => '2026-12-10T00:00:00Z', 'company' => ['id' => 5], 'type' => 'Standard', 'applyToType' => 'All', 'total' => 1060, 'salesTax' => 60, 'subtotal' => 1000, 'productTotal' => 400, 'expenseTotal' => 25],
         ['id' => 101, 'date' => '2026-12-01T00:00:00Z', 'company' => ['id' => 5], 'type' => 'Agreement', 'applyToType' => 'Agreement', 'total' => 500, 'productTotal' => 500],
         ['id' => 102, 'date' => '2025-12-31T00:00:00Z', 'company' => ['id' => 5], 'type' => 'CreditMemo', 'applyToType' => 'All', 'total' => -80],
     ],
     '/procurement/products' => [
+        ['id' => 9, 'invoice' => ['id' => 103], 'quantity' => 8, 'price' => 140, 'cost' => 132, 'extCost' => 0, 'agreement' => ['id' => 9]], // one-off
         ['id' => 1, 'invoice' => ['id' => 100], 'quantity' => 2, 'price' => 200.004, 'cost' => 150.004, 'extCost' => 0], // rounded to the cent; extCost ignored
         ['id' => 2, 'invoice' => ['id' => 101], 'quantity' => 1, 'price' => 500, 'cost' => 420, 'agreement' => ['id' => 9]],
         ['id' => 4, 'invoice' => ['id' => 101], 'quantity' => 1, 'price' => 70, 'cost' => 10, 'billableOption' => 'DoNotBill', 'agreement' => ['id' => 9]],
         ['id' => 5, 'invoice' => ['id' => 100], 'quantity' => 1, 'price' => 0, 'cost' => 0, 'agreement' => ['id' => 9]],
         ['id' => 3, 'invoice' => ['id' => 101], 'quantity' => 1, 'cost' => 999, 'cancelledFlag' => true],
     ],
-    '/expense/entries' => [['id' => 1, 'company' => ['id' => 5], 'date' => '2026-11-25T00:00:00Z', 'type' => ['id' => 1], 'amount' => 208, 'billAmount' => 150.8, 'status' => 'Billed', 'invoice' => ['id' => 100]]],
+    '/expense/entries' => [['id' => 1, 'company' => ['id' => 5], 'date' => '2026-11-25T00:00:00Z', 'type' => ['id' => 1], 'amount' => 208, 'billAmount' => 150.8, 'status' => 'Billed', 'invoice' => ['id' => 100], 'agreement' => ['id' => 9]],
+        ['id' => 2, 'company' => ['id' => 5], 'date' => '2026-12-09T00:00:00Z', 'type' => ['id' => 2], 'amount' => 40, 'agreementAmount' => 40, 'status' => 'BilledAgreement', 'agreement' => ['id' => 9]]],
     '/expense/types' => [['id' => 1, 'mileageFlag' => true], ['id' => 2, 'mileageFlag' => false]],
 ];
 $down = false;
@@ -78,10 +82,12 @@ check('late-night Nov 30 entry stays in November', $r['billing']['ytd']['non_bil
 check('employee cost by work date: 11.5h x $50; Nov 5h x $60 only in YTD', [$b['employee_cost'], $r['billing']['ytd']['employee_cost']], [575.0, 875.0]);
 check('products: rounded units, no Do Not Bill or cancelled; mileage in dollars', [$b['product_cost'], $b['expense_cost'], $b['billed_products'], $b['billed_expenses']], [720.0, 150.8, 900.0, 25.0]);
 check('revenue before sales tax, gross profit and %', [$b['revenue'], $b['total_cost'], $b['gross_profit'], $b['margin']], [1500.0, 1445.8, 54.2, 3.61]);
-check('agreement section: time + products on the agreement', $r['agreements']['mtd'], ['revenue' => 500.0, 'cost' => 630.0, 'gross_profit' => -130.0, 'margin' => -26.0]);
+check('agreement section: time + products on the agreement', $r['agreements']['mtd'], ['revenue' => 500.0, 'cost' => 670.0, 'gross_profit' => -170.0, 'margin' => -34.0]); // incl. the covered expense, not the invoiced one
+check('one-off on an agreement invoice: in Billing, not in Agreements', [$r['billing']['ytd']['product_cost'], $r['agreements']['ytd']['revenue'], $r['agreements']['ytd']['cost']], [1776.0, 500.0, 670.0]);
+check('flat-fee agreement with no lines uses the invoice subtotal', $r['agreements']['last_year']['revenue'], 300.0);
 check('part-covered time counts its covered share', [finance_recap_agreement_share(['agreement_id' => 9, 'status' => 'readytobill', 'billable_option' => 'billable', 'wip_hours' => 4, 'agreement_hours' => 1]), finance_recap_agreement_share(['agreement_id' => null, 'status' => 'billed', 'billable_option' => 'billable', 'wip_hours' => 4, 'agreement_hours' => 1])], [0.25, 0.0]);
-check('credit memo', [$r['billing']['last_year_month']['credit_memos'], $r['billing']['last_year']['total']], [-80.0, -80.0]);
-check('no revenue: % is blank', $r['agreements']['last_year']['margin'], null);
+check('credit memo', [$r['billing']['last_year_month']['credit_memos'], $r['billing']['last_year']['total']], [-80.0, 220.0]);
+check('no revenue: % is blank', $r['agreements']['last_year_month']['margin'], null);
 check('missing employee cost is reported, not counted as $0', $r['missing_cost']['ytd'], ['entries' => 1, 'hours' => 1.0]);
 check('other company', finance_recap_build($pdo, 6, $today)['billing']['mtd']['total_hours'], 99.0);
 check('Koalafi margins', [finance_recap_margin(58837.33, 44915.88), finance_recap_margin(790106.32, 748241.93), finance_recap_margin(479337.16, 490555.71)], [23.66, 5.3, -2.34]);

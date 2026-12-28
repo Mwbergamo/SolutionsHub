@@ -93,6 +93,12 @@ $pdo->exec("INSERT INTO cw_members (cw_member_id, identifier, name, email, synce
 $pdo->exec("UPDATE customers SET territory_name = 'Chester Accounts' WHERE id IN (1, 2)");
 $pdo->exec("UPDATE customers SET territory_name = 'Anita Accounts' WHERE id = 7");
 
+// Billing Recap cache: empty for now, so the profitability alerts are paused
+$recap = new PDO('sqlite::memory:');
+$recap->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+finance_recap_migrate($recap);
+$GLOBALS['daily_digest_recap_pdo'] = $recap;
+
 $data = daily_digest_build($pdo, $today);
 $jake = $data['people']['Jake Bradshaw'];
 $claire = $data['people']['Claire Hayden'];
@@ -178,6 +184,43 @@ foreach (['Team scoreboard', 'OPEN TO-DOS', 'Other open to-dos', 'Pat Outside', 
 }
 check('team lists carry no Add to Outlook links (Michael has none of his own)', str_contains($team['html'], 'add_to_outlook='), false);
 check('team list limits + see-all link', str_contains(daily_digest_oversight_email($data, 'Michael Bergamo', 1)['html'], 'See all 3 past-due to-dos'), true);
+
+// Profitability alerts (2026-12-28)
+check('no recap yet: paused in the team version, left out of a rep\'s', [str_contains($team['html'], 'Paused today: the Billing Recap has not finished its first sync.'), str_contains($rep['html'], 'PROFITABILITY')], [true, false]);
+$recap->exec("INSERT INTO sync_jobs (month, part, status, synced_at) VALUES ('2026-11', 'time', 'done', datetime('now'))");
+$inv = $recap->prepare("INSERT INTO invoices (id, month, invoice_date, cw_company_id, type, apply_to_type, total, subtotal) VALUES (?, ?, ?, ?, 'agreement', 'agreement', ?, ?)");
+$time = $recap->prepare("INSERT INTO time_entries (id, month, entry_date, cw_company_id, status, billable_option, actual_hours, wip_hours, invoice_hours, agreement_hours, hourly_cost, agreement_id) VALUES (?, ?, ?, ?, 'billedagreement', 'billable', ?, ?, ?, ?, ?, 9)");
+$n = 0;
+$bill = static function (int $co, string $m, float $amt) use ($inv, &$n): void { $inv->execute([++$n, $m, "$m-01", $co, $amt, $amt]); };
+$work = static function (int $co, string $m, float $h, float $rate) use ($time, &$n): void { $time->execute([++$n, $m, "$m-05", $co, $h, $h, $h, $h, $rate]); };
+foreach (['2025-12', '2026-01', '2026-02', '2026-03', '2026-04', '2026-05', '2026-06', '2026-07', '2026-08', '2026-09', '2026-10', '2026-11'] as $m) {
+    $bill(101, $m, 1000); $work(101, $m, 12, 100);                                     // loses $200 a month, steady hours
+    $bill(102, $m, 9000); $work(102, $m, $m === '2026-11' ? 30 : 20, 100);             // profitable, hours +50%
+    $bill(103, $m, 9000); $work(103, $m, $m === '2026-11' ? 4 : 2, 100);               // doubled, but only 2 hours more
+    $work(107, $m, 10, 100);                                                           // billed once a year, below
+}
+$bill(107, '2025-12', 20000);
+$bill(101, '2026-12', 50000);                                                          // this month never counts
+$pdo->exec("UPDATE customers SET billing_cadence = 'annual' WHERE id = 7");
+$a1 = finance_recap_alerts($recap, 101, false, $today);
+check('losing money: Jan to last month, current month ignored', $a1, ['loss' => ['period' => '2026 through Nov', 'revenue' => 11000.0, 'cost' => 13200.0, 'amount' => 2200.0, 'margin' => -20.0], 'hours' => null]);
+check('hours climbing', finance_recap_alerts($recap, 102, false, $today), ['loss' => null, 'hours' => ['month' => 'November', 'hours' => 30.0, 'usual' => 20.0, 'percent' => 50]]);
+check('small jump, and a yearly-billed customer: no alert', [finance_recap_alerts($recap, 103, false, $today), finance_recap_alerts($recap, 107, true, $today)], [null, null]);
+$bill(101, '2026-12', -50000);
+check('January looks at all of last year', finance_recap_alerts($recap, 101, false, '2027-01-04')['loss']['period'], 'all of 2026');
+$data = daily_digest_build($pdo, $today);
+check('go to the CRC and the territory manager, biggest loss first', [array_column($data['people']['Jake Bradshaw']['profit'], 'customer_name'), array_column($data['people']['Chester Sienko']['profit'], 'customer_name'), $data['people']['Claire Hayden']['profit']],
+    [['Northgate Builders', 'Crescent Insurance'], ['Northgate Builders', 'Crescent Insurance'], []]);
+$rep = daily_digest_email_for($data, 'Jake Bradshaw');
+$team = daily_digest_email_for($data, 'Michael Bergamo');
+foreach (['PROFITABILITY', '-$2,200 (-20.0%)', 'Agreement cost $13,200 against $11,000 billed, 2026 through Nov', '30.0 non-billed agreement hours', '2 accounts need a look at profitability.'] as $needle) {
+    check("rep html has \"$needle\"", str_contains($rep['html'], $needle), true);
+}
+check('team version names who has the account', str_contains($team['html'], 'Jake Bradshaw, Chester Sienko'), true);
+$GLOBALS['daily_digest_recap_pdo'] = new PDO('sqlite::memory:'); // no tables: broken cache
+$broken = daily_digest_build($pdo, $today);
+check('a broken recap never stops the email', [$broken['profit_note'], $broken['people']['Jake Bradshaw']['profit'], count($broken['people']['Jake Bradshaw']['past_due'])], ['the Billing Recap could not be read', [], 2]);
+$GLOBALS['daily_digest_recap_pdo'] = $recap;
 
 // Escaping
 $pdo->exec("UPDATE general_todos SET description = '<script>x</script> & co' WHERE description = 'Call back about printer'");
