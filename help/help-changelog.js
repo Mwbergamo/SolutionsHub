@@ -3,6 +3,7 @@
  * Fields: date (YYYY-MM-DD), title, text (1-2 sentences), articles [article ids to link].
  */
 window.HELP_CHANGELOG = [
+  { date: '2026-12-28', title: 'Cleaner customer header', text: 'Favorites is now a star next to the customer\'s name: click it and it turns gold. Under the name are icons for Service Summary (was Print Service Summary), Create Check-in Report and Collections (was Open Balance Report).', articles: ['rel-customer-header'] },
   { date: '2026-12-28', title: 'Daily Digest: profitability alerts', text: 'The Daily Digest email now flags accounts whose agreement is losing money this year, and accounts whose Non-Billed Agreement Hours last month were at least 25% above their usual month. Client Coordinators and territory managers see their own accounts.', articles: [] },
   { date: '2026-12-28', title: 'Billing Recap on each customer', text: 'Client Coordinators, territory managers and Client Finance now see ConnectWise\'s Company Finance Recap on the customer page: revenue, hours, cost and gross profit, with agreements shown separately.', articles: [] },
   { date: '2026-12-28', title: 'Daily Digest: open to-dos on your accounts', text: 'The Daily Digest email now has an Open To-Dos section with every open general and meeting to-do on the accounts you are Client Coordinator or territory manager for, whoever it is assigned to, plus your own. It is grouped by account, most urgent first.', articles: [] },

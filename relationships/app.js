@@ -8087,6 +8087,15 @@
     return html;
   }
 
+  function customerToolIcon(name) {
+    var paths = {
+      summary: '<path d="M7 8V3h10v5"></path><path d="M7 17H4v-7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v7h-3"></path><path d="M7 14h10v7H7z"></path>',
+      checkin: '<rect x="5" y="4" width="14" height="17" rx="2"></rect><path d="M9 4V2.5h6V4"></path><path d="M9 13l2.2 2.2L15.5 11"></path>',
+      collections: '<circle cx="12" cy="12" r="9"></circle><path d="M14.8 9.2c-.5-1-1.6-1.4-2.8-1.4-1.6 0-2.8.8-2.8 2s1.1 1.7 2.8 2.1 3 .9 3 2.200-1.3 2.1-3 2.1c-1.4 0-2.6-.5-3-1.6M12 6v12"></path>'
+    };
+    return '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + paths[name] + '</svg>';
+  }
+
   function customerDashboardHtml(detail) {
     var roster = missingRoster(detail);
     var html = '';
@@ -8095,6 +8104,7 @@
     html += '<div class="customer-header' + headerClass + '">' +
       '<div class="customer-header-left">' +
         '<div class="customer-name">' + escapeHtml(detail.customer.name) + '</div>' +
+        (detail.customer.connectwise_id ? '<span data-favorite-mount data-favorite-app="relationships" data-favorite-label="' + escapeHtml(detail.customer.name) + '" data-favorite-url="relationships/?cw_company=' + encodeURIComponent(detail.customer.connectwise_id) + '"></span>' : '') +
         (detail.customer.is_peoplefirst ? peopleFirstBadgeHtml() : (detail.customer.is_prospect_only ? prospectBadgeHtml() : (detail.customer.is_residential ? residentialBadgeHtml() : ''))) +
         // Client Coordinator from the ConnectWise Team tab (2026-12-11) -- see connectwise-territory-sync-core.php.
         // Shown once a sync has looked; "None on the Team tab" when ConnectWise has nobody in that role.
@@ -8103,11 +8113,13 @@
           : '') +
       '</div>' +
       '<div class="customer-header-right">' +
-        (detail.customer.connectwise_id ? '<span data-favorite-mount data-favorite-app="relationships" data-favorite-label="' + escapeHtml(detail.customer.name) + '" data-favorite-url="relationships/?cw_company=' + encodeURIComponent(detail.customer.connectwise_id) + '"></span>' : '') +
-        '<button class="print-summary-btn" type="button" data-action="open-print-summary">Print Service Summary</button>' +
-        // Customer Check-in Report Writer (2026-12-17) -- see checkin-report.js.
-        '<a class="print-summary-btn" style="text-decoration:none;display:inline-block;" href="checkin-report.html?customer=' + encodeURIComponent(detail.customer.id) + '" target="_blank" rel="noopener">Check-in Report</a>' +
-        (detail.customer.connectwise_id ? '<a class="print-summary-btn" style="text-decoration:none;display:inline-block;" href="../collections/index.html?cw_company=' + encodeURIComponent(detail.customer.connectwise_id) + '" target="_blank" rel="noopener">Open Balance Report</a>' : '') +
+        // Icon row under the name (2026-12-28, per Michael).
+        '<div class="customer-tools">' +
+          '<button class="customer-tool" type="button" data-action="open-print-summary" title="Print a one-page service summary">' + customerToolIcon('summary') + '<span>Service Summary</span></button>' +
+          // Customer Check-in Report Writer (2026-12-17) -- see checkin-report.js.
+          '<a class="customer-tool" href="checkin-report.html?customer=' + encodeURIComponent(detail.customer.id) + '" target="_blank" rel="noopener" title="Build a check-in report (opens in a new tab)">' + customerToolIcon('checkin') + '<span>Create Check-in Report</span></a>' +
+          (detail.customer.connectwise_id ? '<a class="customer-tool" href="../collections/index.html?cw_company=' + encodeURIComponent(detail.customer.connectwise_id) + '" target="_blank" rel="noopener" title="Open balance report (opens in a new tab)">' + customerToolIcon('collections') + '<span>Collections</span></a>' : '') +
+        '</div>' +
         '<button class="change-customer-btn' + (state.layoutEdit ? ' layout-edit-on' : '') + '" type="button" data-action="layout-edit-toggle">' + (state.layoutEdit ? 'Done editing' : 'Edit view') + '</button>' +
         '<button class="change-customer-btn" type="button" data-action="change-customer">Search a different customer</button>' +
       '</div>' +

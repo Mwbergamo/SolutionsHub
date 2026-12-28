@@ -1298,23 +1298,24 @@ a { color: inherit; }
 .peoplefirst-summary-number { font-size: 16px; font-weight: 700; }
 
 .customer-header-right {
+  width: 100%;
   display: flex;
   align-items: center;
   gap: 14px;
   flex-wrap: wrap;
 }
+.customer-header-right .customer-tools { margin-right: auto; }
 
-.print-summary-btn {
-  background: #2F5BB8;
-  border: none;
-  color: white;
-  font-size: 12.5px;
-  font-weight: 700;
-  padding: 8px 16px;
-  border-radius: 999px;
-  cursor: pointer;
+/* Icon row under the customer's name (2026-12-28) */
+.customer-tools { display: flex; gap: 6px; flex-wrap: wrap; margin-left: -12px; }
+.customer-tool {
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  background: transparent; border: none; border-radius: 12px; padding: 10px 12px;
+  color: #2F5BB8; font-family: inherit; font-size: 12px; font-weight: 600; line-height: 1.2; text-decoration: none; cursor: pointer;
 }
-.print-summary-btn:hover { background: #2F5BB8; }
+.customer-tool span { color: #2C3550; }
+.customer-tool:hover { background: #E6EEFB; }
+.customer-tool:hover span { color: #2F5BB8; }
 
 .change-customer-btn {
   background: transparent;
@@ -1326,22 +1327,14 @@ a { color: inherit; }
   padding: 6px 0;
 }
 
-/* "Add to Favorites" star button (favorites.js, added 2026-10-15) -- mounts
-   into [data-favorite-mount] spans; same pill shape as the other header
-   buttons it sits next to. */
-.favorite-star-btn {
-  background: transparent;
-  border: 1px solid #D6DCE7;
-  color: #5A6275;
-  font-size: 12.5px;
-  font-weight: 600;
-  padding: 7px 14px;
-  border-radius: 999px;
-  cursor: pointer;
-}
-.favorite-star-btn:hover { border-color: #A97E1F; color: #7F5D10; }
-.favorite-star-btn.active { background: rgba(227, 176, 75, 0.14); border-color: #A97E1F; color: #7F5D10; }
-.favorite-star-btn:disabled { opacity: .6; cursor: default; }
+/* Favorites star (favorites.js) beside the customer's name: hollow, gold once
+   favorited. Mounts into [data-favorite-mount] spans. */
+[data-favorite-mount] { align-self: center; line-height: 0; }
+.favorite-star-btn { background: none; border: none; padding: 4px; color: #7A8296; cursor: pointer; line-height: 0; border-radius: 8px; }
+.favorite-star-btn:hover { color: #C9971C; }
+.favorite-star-btn.active { color: #C9971C; }
+.favorite-star-btn.active svg { fill: #E9B52B; }
+.favorite-star-btn:disabled { opacity: .5; cursor: default; }
 
 /* Customer Service Summary print view -- added 2026-09-14, per Michael.
    .print-summary-panel/-toolbar match the .drilldown card look already

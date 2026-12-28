@@ -69,9 +69,9 @@
           notes: ['Each customer name links to that customer in Relationships.', 'Some users can only send to @codebluetechnology.com addresses.', 'A rep\'s email is set in Commissions Settings.'], added: '2026-10-07', updated: '2026-10-07', kw: ['email', 'print', 'report', 'collections report', 'send'] },
         { id: 'coll-open-balance', title: 'Open Balance Report (single customer)',
           def: 'One customer\'s unpaid invoices on a full page, with the same layout as the collections report.',
-          where: 'Relationships > a customer\'s header > Open Balance Report.', link: { href: '../relationships/', label: 'Open Relationships' },
+          where: 'Relationships > a customer\'s header > Collections.', link: { href: '../relationships/', label: 'Open Relationships' },
           why: 'Review or send a customer\'s balance when talking to them.',
-          steps: ['In Relationships, open a customer.', 'Click Open Balance Report.', 'Print, save or Email this report.'],
+          steps: ['In Relationships, open a customer.', 'Click Collections under the customer\'s name.', 'Print, save or Email this report.'],
           notes: ['Only appears for customers with a ConnectWise company ID.', 'Any coordinator who can see the customer can open it.'], added: '2026-10-07', updated: '2026-10-07', kw: ['balance', 'customer', 'invoices', 'unpaid'] }
       ]
     },

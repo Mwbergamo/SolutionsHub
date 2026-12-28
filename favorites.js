@@ -1,5 +1,5 @@
 /*
- * favorites.js -- shared "Add to Favorites" star button, added 2026-10-15 per Michael.
+ * favorites.js -- shared "Add to Favorites" star, added 2026-10-15 per Michael.
  *
  * Drop-in widget any SolutionsHub app can mount on a page that has a real, stable URL a rep
  * could want to jump straight back to (a customer dashboard, a report, etc.) -- same
@@ -79,9 +79,11 @@
     var url = el.getAttribute('data-favorite-url') || window.location.href;
     var fav = isFavorited(url);
     var busy = el.getAttribute('data-favorite-busy') === '1';
+    // Just a star (2026-12-28, per Michael): hollow, gold once favorited; the words are the hover text.
+    var tip = fav ? 'Remove from Favorites' : 'Add to Favorites';
     el.innerHTML = '<button type="button" class="favorite-star-btn' + (fav ? ' active' : '') + '" ' +
-      (busy ? 'disabled' : '') + ' title="' + (fav ? 'Remove from Favorites' : 'Add to Favorites') + '">' +
-      (busy ? '…' : (fav ? '★ Favorited' : '☆ Add to Favorites')) +
+      (busy ? 'disabled' : '') + ' title="' + tip + '" aria-label="' + tip + '" aria-pressed="' + fav + '">' +
+      '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.2l2.7 5.5 6.1.9-4.4 4.3 1 6-5.4-2.8-5.4 2.8 1-6L3.2 9.6l6.1-.9z"></path></svg>' +
     '</button>';
     var btn = el.querySelector('button');
     btn.addEventListener('click', function () {
