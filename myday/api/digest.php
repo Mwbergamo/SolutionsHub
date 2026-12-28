@@ -241,8 +241,8 @@ try {
     // My Territory Health + the company-id list My Territory Finance
     // needs below -- one pass over this rep's real (non-prospect,
     // non-residential) customers, scoring each with the exact same
-    // relationships_account_opportunity_score() the Overview list and
-    // a customer's own profile report use (opportunity-scoring.php),
+    // relationships_account_opportunity_score() (opportunity-scoring.php; this
+    // card is its only user since the Relationships column and report went),
     // fed by the exact same trend helpers dashboard.php's 'overview'
     // action calls. Unrestricted rep (allowedTerritories === null) ->
     // every real customer, same as the Overview list shows them.
@@ -252,7 +252,7 @@ try {
         : relationships_territory_filter_sql($allowedTerritories, 'customers');
 
     $custStmt = $rpdo->prepare(
-        "SELECT id, connectwise_id, territory_name, cx_issue_ticket_count_90d
+        "SELECT id, connectwise_id, territory_name
          FROM customers
          WHERE COALESCE(cw_bucket, '') != 'excluded' AND COALESCE(is_duplicate_hidden, 0) = 0
            AND COALESCE(is_prospect_only, 0) = 0 AND COALESCE(is_residential, 0) = 0
@@ -277,8 +277,8 @@ try {
         $billingTrend = relationships_cw_billing_stored_series($rpdo, $customerId)['trend'];
         $ticketTrend = relationships_cw_ticket_history_trend($rpdo, $customerId);
         $contactTrend = relationships_cw_contacts_trend($rpdo, $customerId);
-        $cxIssueCount = (int) ($r['cx_issue_ticket_count_90d'] ?? 0);
-        $opportunity = relationships_account_opportunity_score($billingTrend, $ticketTrend, $contactTrend, $cxIssueCount);
+        // 0: the repeat-dispatch signal never worked and is no longer synced (2026-12-28).
+        $opportunity = relationships_account_opportunity_score($billingTrend, $ticketTrend, $contactTrend, 0);
 
         $territoryRisk['total']++;
         if ($opportunity['label'] === 'Account in danger') {

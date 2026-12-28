@@ -3,6 +3,7 @@
  * Fields: date (YYYY-MM-DD), title, text (1-2 sentences), articles [article ids to link].
  */
 window.HELP_CHANGELOG = [
+  { date: '2026-12-28', title: 'Simpler customer list', text: 'The client list now shows just the customer\'s name, billing trend and tickets this year. The Opportunity/Risk column and the Opportunity/Risk Report card are gone.', articles: ['rel-customer-list'] },
   { date: '2026-12-28', title: 'Agreement Profit card', text: 'The Billing Recap is now a card next to Service Tickets and To-Dos: three gauges for agreement profit this month, this year and last year. Gold is 50% and up, green is 20% up to 50%, red is below 20%. Click it for the full recap.', articles: [] },
   { date: '2026-12-28', title: 'Customer sections are now icons', text: 'Risk Scans, Documents, Solutions, Contacts, Computers, Active Contacts and Active Services moved from the menu on the right to icons under the customer\'s name, so the dashboard uses the full width.', articles: ['rel-customer-pane'] },
   { date: '2026-12-28', title: 'Cleaner customer header', text: 'Favorites is now a star next to the customer\'s name: click it and it turns gold. Under the name are icons for Service Summary (was Print Service Summary), Create Check-in Report and Collections (was Open Balance Report).', articles: ['rel-customer-header'] },
@@ -64,10 +65,10 @@ window.HELP_CHANGELOG = [
   { date: '2026-10-07', title: 'Link a solution to a ConnectWise project', text: 'Post a solution\'s link as a Comment on a Pre-Sales project, or copy the link, for a direct ConnectWise reference while you build.', articles: ['link-connectwise-project'] },
   { date: '2026-10-07', title: 'Camera Placement Photos', text: 'Upload photos, drag cameras onto them, and the quantities and install labor follow. Marked-up photos go to the Quotes@ email as a four-wide grid and to the customer\'s ConnectWise company.', articles: ['camera-photo-plan', 'send-to-inside-sales'] },
   { date: '2026-10-07', title: 'Collections and Open Balance Report', text: 'A new Collections app lists unpaid ConnectWise invoices by rep and territory, with printable and emailable reports; each customer has an Open Balance Report.', articles: ['coll-home', 'coll-report', 'coll-open-balance'] },
-  { date: '2026-10-07', title: 'Opportunity/Risk Report card on each customer', text: 'The score breakdown is now a permanent card on the customer dashboard.', articles: ['rel-opportunity-risk'] },
-  { date: '2026-10-06', title: 'Opportunity/Risk popover', text: 'Hover or click the badge to see why an account was flagged.', articles: ['rel-opportunity-risk'] },
+  { date: '2026-10-07', title: 'Opportunity/Risk Report card on each customer', text: 'The score breakdown is now a permanent card on the customer dashboard.', articles: [] },
+  { date: '2026-10-06', title: 'Opportunity/Risk popover', text: 'Hover or click the badge to see why an account was flagged.', articles: [] },
   { date: '2026-10-05', title: 'Commissions app', text: 'Live commissions from ConnectWise invoices, with dashboard, reports, history, trends and by-territory views (restricted access).', articles: ['comm-dashboard', 'comm-how-calculated', 'comm-reports'] },
-  { date: '2026-10-05', title: 'Opportunity/Risk badge and Company Counts', text: 'Accounts are ranked Likely to need services, Stable or Account in danger. Company Counts reconciles Hub totals with ConnectWise.', articles: ['rel-opportunity-risk', 'rel-cw-sync'] },
+  { date: '2026-10-05', title: 'Opportunity/Risk badge and Company Counts', text: 'Accounts are ranked Likely to need services, Stable or Account in danger. Company Counts reconciles Hub totals with ConnectWise.', articles: ['rel-cw-sync'] },
   { date: '2026-10-05', title: 'Help / Suggestions button (now Clyde Support)', text: 'Send a suggestion, issue report or question, with screenshots, from the Hub header.', articles: ['help-suggestions'] },
   { date: '2026-10-03', title: 'Projects status graph', text: 'Projects can be collapsed and filtered by a status bar graph.', articles: ['rel-projects'] },
   { date: '2026-10-02', title: 'Projects tab and Documents', text: 'Open Pre-Sales and Services projects with a follow-up checklist and notes; customer Documents upload also attaches to ConnectWise.', articles: ['rel-projects', 'rel-documents'] },

@@ -430,15 +430,16 @@ a { color: inherit; }
 .overview-list-header,
 .overview-row {
   display: grid;
-  /* Widened from repeat(3,...) to repeat(4,...) 2026-10-05 to fit the new
-     Opportunity/Risk column (see opportunityBadgeHtml() in app.js). */
-  grid-template-columns: minmax(0, 1.6fr) repeat(4, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr) 170px 150px;
   gap: 14px;
   align-items: center;
 }
 
 .overview-list-header {
-  padding: 0 18px 8px;
+  padding: 0 23px 8px 19px;
+  /* Reserve the same space the list's scrollbar takes, so headers sit over their columns. */
+  overflow: hidden;
+  scrollbar-gutter: stable;
 }
 
 /* Sortable column headers -- added 2026-09-10. Buttons don't inherit font
@@ -474,6 +475,7 @@ a { color: inherit; }
   flex-direction: column;
   gap: 8px;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   padding-right: 4px;
 }
 
@@ -536,23 +538,19 @@ a { color: inherit; }
   font-weight: 600;
   color: #914513;
 }
-.overview-coord {
-  flex: 0 0 auto;
-  font-size: 11.5px;
-  font-weight: 600;
-  color: #5A6275;
-  white-space: nowrap;
-}
-.overview-coord.none { color: #914513; font-style: italic; }
-
 .overview-name {
-  font-size: 14px;
-  font-weight: 600;
+  font-family: 'Plus Jakarta Sans', sans-serif;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.3;
   color: #1A2238;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
+.overview-col-label { display: none; }
+/* The OutGrow list has a third data column. */
+.outgrow-list .overview-row .overview-col-name { flex-wrap: wrap; gap: 4px 8px; }
+.outgrow-list .overview-name { font-size: 15px; overflow-wrap: break-word; }
+.outgrow-list .overview-list-header, .outgrow-list .overview-row { grid-template-columns: minmax(0, 1.6fr) repeat(3, minmax(0, 1fr)); }
 
 .overview-col {
   display: flex;
@@ -636,171 +634,6 @@ a { color: inherit; }
   color: #2F5BB8;
 }
 
-/* Account Opportunity/Risk badge -- added 2026-10-05 per Michael's
-   "routine recommendation agent" request (see dashboard.php's
-   relationships_account_opportunity_score() for how score/label are
-   computed). Same pill shape and oklch hues as .pf-tier/.pf-days
-   (green 155 / amber 80 / red 27) so the color means the same thing
-   everywhere in this app: green is good, amber is neutral/watch, red is
-   trouble. */
-.overview-col-opportunity {
-  flex-wrap: wrap;
-}
-
-.opportunity-badge {
-  display: inline-block;
-  font-size: 11.5px;
-  font-weight: 700;
-  padding: 3px 10px;
-  border-radius: 999px;
-  white-space: nowrap;
-  /* "help" rather than this app's usual pointer -- hovering/clicking opens
-     the rank-explainer popover (see opportunityPopoverHtml() in app.js)
-     instead of navigating anywhere, unlike the rest of the row underneath
-     it which still opens the customer on click. */
-  cursor: help;
-}
-.opportunity-badge.opportunity { background: #E2FBE9; color: oklch(0.85 0.13 155); }
-.opportunity-badge.stable { background: #E8ECF3; color: #3F475C; }
-.opportunity-badge.risk { background: #FFEFED; color: oklch(0.85 0.14 27); }
-
-.opportunity-score {
-  font-weight: 600;
-  opacity: .85;
-  margin-left: 2px;
-}
-
-/* Customer-Experience ticket chip -- shown only when
-   cx_issue_ticket_count_90d > 0 (a ticket in the trailing 90 days needed
-   more than one scheduled dispatch; see
-   connectwise-opportunity-sync-core.php). Amber, same hue as the
-   opportunity badge's "stable"/watch tier, since this is a flag worth a
-   look rather than a confirmed emergency. */
-.cx-issue-chip {
-  display: inline-block;
-  margin-left: 6px;
-  font-size: 10.5px;
-  font-weight: 700;
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: #FFF2DC;
-  color: #805C11;
-  white-space: nowrap;
-  cursor: help;
-}
-
-/* Opportunity/Risk rank explainer popover -- added 2026-10-06 per
-   Michael's "a summary bubble ... tells you why it's ranked that way"
-   ask. position:fixed (coordinates computed in app.js's
-   computeOpportunityPopoverPosition(), from the trigger badge's actual
-   screen position) so it always escapes .overview-list's own
-   overflow:auto scrollbar rather than getting clipped by it -- see the
-   long comment above opportunityPopoverHtml() in app.js for why that
-   matters with a list that can hold thousands of rows. */
-.opportunity-popover {
-  position: fixed;
-  z-index: 200;
-  width: 280px;
-  max-width: calc(100vw - 24px);
-  background: #F3F5F9;
-  border: 1px solid #D6DCE7;
-  border-radius: 12px;
-  padding: 14px 16px;
-  box-shadow: 0 12px 32px rgba(31, 42, 68, 0.158);
-  font-size: 12px;
-  line-height: 1.5;
-  color: #3F475C;
-}
-
-.opp-pop-title {
-  font-size: 13px;
-  font-weight: 700;
-  color: #1A2238;
-  margin-bottom: 2px;
-}
-
-.opp-pop-subtitle {
-  font-size: 11.5px;
-  color: #5A6275;
-  margin-bottom: 10px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid #D6DCE7;
-}
-.opp-pop-label-opportunity { color: #05703F; }
-.opp-pop-label-stable { color: #3F475C; }
-.opp-pop-label-risk { color: #9D352F; }
-
-.opp-pop-row {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  grid-template-areas: "label contrib" "trend contrib";
-  align-items: center;
-  gap: 1px 10px;
-  padding: 5px 0;
-}
-.opp-pop-row + .opp-pop-row { border-top: 1px solid #E2E6EE; }
-
-.opp-pop-label {
-  grid-area: label;
-  font-size: 11px;
-  font-weight: 600;
-  color: #2C3550;
-}
-
-.opp-pop-weight {
-  font-weight: 400;
-  color: #6B7387;
-}
-
-.opp-pop-trend {
-  grid-area: trend;
-  font-size: 10.5px;
-  color: #5A6275;
-}
-
-.opp-pop-contrib {
-  grid-area: contrib;
-  font-family: 'Plus Jakarta Sans', sans-serif;
-  font-weight: 700;
-  font-size: 12px;
-  white-space: nowrap;
-}
-.opp-pop-contrib.pos { color: #097038; }
-.opp-pop-contrib.neg { color: #A7242F; }
-.opp-pop-contrib.neutral { color: #5A6275; }
-
-.opp-pop-footer {
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px solid #D6DCE7;
-  font-size: 10.5px;
-  color: #6B7387;
-  line-height: 1.5;
-}
-
-/* Permanent Opportunity/Risk report on a customer's own profile -- added
-   2026-10-07, per Michael's "show in the customer's profile" follow-up.
-   Reuses .risk-scans-panel/.risk-scans-panel-header wholesale for the
-   outer card and header row (same as Documents/Risk Scans), and the
-   popover's own .opp-pop-row/.opp-pop-label/.opp-pop-trend/.opp-pop-contrib
-   classes for each breakdown line (see opportunityBreakdownRowsHtml() in
-   app.js) -- only the row width changes, since this card is far wider than
-   the 280px hover popover. The badge in the header is the same markup as
-   the Overview list's but isn't a hover/click trigger here (the full
-   breakdown is already shown below it), so its cursor is reset to the
-   panel's ordinary default rather than the badge's usual "help" cursor. */
-.opportunity-report-panel .risk-scans-panel-header { margin-bottom: 14px; }
-.opportunity-report-panel .opportunity-badge { cursor: default; }
-.opportunity-report-rows .opp-pop-row {
-  grid-template-columns: minmax(0, 1fr) auto;
-  max-width: 560px;
-  padding: 9px 0;
-}
-.opportunity-report-rows .opp-pop-label { font-size: 12.5px; }
-.opportunity-report-rows .opp-pop-trend { font-size: 11.5px; }
-.opportunity-report-rows .opp-pop-contrib { font-size: 13px; }
-.opportunity-report-rows .opp-pop-footer { max-width: 560px; }
-
 /* Territory group headers (added 2026-10-05) -- spans the full grid width
    inside .overview-list, which is a flex column, so each header is just
    its own full-width block between rows rather than a grid cell. */
@@ -832,10 +665,11 @@ a { color: inherit; }
 
 @media (max-width: 700px) {
   .overview-list-header { display: none; }
-  .overview-row {
+  .overview-row, .outgrow-list .overview-row {
     grid-template-columns: 1fr;
     gap: 6px;
   }
+  .overview-col-label { display: inline; font-size: 12px; font-weight: 600; color: #5A6275; }
 }
 
 /* "via <contact name>" hint on a search result matched through a synced

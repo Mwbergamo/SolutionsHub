@@ -27,7 +27,6 @@ require_once __DIR__ . '/connectwise-billing-sync-core.php';
 require_once __DIR__ . '/connectwise-prospect-sync-core.php';
 require_once __DIR__ . '/connectwise-ticket-history-sync-core.php';
 require_once __DIR__ . '/connectwise-contacts-sync-core.php';
-require_once __DIR__ . '/connectwise-opportunity-sync-core.php';
 require_once __DIR__ . '/connectwise-territory-sync-core.php';
 require_once __DIR__ . '/connectwise-ytd-billing-sync-core.php';
 
@@ -195,46 +194,12 @@ if ($totalContactsErrors !== []) {
     }
 }
 
-// Opportunity/Risk ranking's Customer-Experience ticket signal (added
-// 2026-10-05 per Michael's "routine recommendation agent" request) --
-// runs last, same independent-queue pattern. Deliberately does NOT depend
-// on the Territory sync (which runs later in this script, since 2026-12-11)
-// since it only needs each
-// customer's connectwise_id, not its territory_name.
-echo "\n[" . date('c') . "] Starting ConnectWise Opportunity (ticket dispatch) sync...\n";
-
-try {
-    $opportunityStart = relationships_cw_opportunity_sync_start($pdo);
-} catch (RelationshipsConnectWiseError $e) {
-    fwrite(STDERR, "Failed to start opportunity sync: " . $e->getMessage() . "\n");
-    exit(1);
-}
-echo "Queued {$opportunityStart['total']} customers.\n";
-
-$totalOpportunityErrors = [];
-do {
-    $opportunityResult = relationships_cw_opportunity_sync_step($pdo, 20);
-    echo "  processed {$opportunityResult['processed_this_batch']} (remaining {$opportunityResult['remaining']}, errors so far {$opportunityResult['totals']['error']})\n";
-    foreach ($opportunityResult['errors'] as $err) {
-        $totalOpportunityErrors[] = $err;
-    }
-} while (!$opportunityResult['done']);
-
-echo "[" . date('c') . "] Done. " . $opportunityResult['totals']['done'] . " customers' ticket dispatch counts synced, " . $opportunityResult['totals']['error'] . " failed.\n";
-
-if ($totalOpportunityErrors !== []) {
-    echo "Opportunity sync errors:\n";
-    foreach ($totalOpportunityErrors as $err) {
-        echo "  - customer {$err['customer_id']} ({$err['company_name']}): {$err['error']}\n";
-    }
-}
-
 // "Dollars Billed YTD" (customer_ytd_billing) -- added 2026-10-22 for
 // Michael's "Top 50" clients feature. Not a queue/start()/step() pair
 // like every sync above -- a single /finance/invoices call covers every
 // customer at once (see connectwise-ytd-billing-sync-core.php's file
 // header), so there's nothing to loop. Runs last for the same reason
-// Contacts/Opportunity do: it only needs connectwise_id, so it doesn't
+// Contacts does: it only needs connectwise_id, so it doesn't
 // care whether it runs before or after the other syncs, and a failure
 // here shouldn't block anything that already succeeded.
 echo "\n[" . date('c') . "] Starting ConnectWise Dollars Billed YTD sync...\n";
@@ -316,7 +281,6 @@ exit((
     || $prospectResult['totals']['error'] > 0
     || $ticketHistoryResult['totals']['error'] > 0
     || $contactsResult['totals']['error'] > 0
-    || $opportunityResult['totals']['error'] > 0
     || $ytdBillingError !== null
     || $membersError !== null
     || $recapError !== null

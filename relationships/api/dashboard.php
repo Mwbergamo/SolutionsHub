@@ -25,21 +25,7 @@
  *        customers: [ { id, name, is_peoplefirst, is_prospect_only, territory_name,
  *                        billing_trend: { direction, percent },
  *                        ticket_count_ytd, ticket_trend: { direction, percent },
- *                        contact_count, contact_trend: { direction, percent },
- *                        cx_issue_ticket_count_90d, cx_issue_synced_at,
- *                        opportunity_score, opportunity_label }, ... ] }
- *
- * opportunity_score / opportunity_label / cx_issue_ticket_count_90d --
- * added 2026-10-05 per Michael's "routine recommendation agent" request:
- * a single ranked signal per account, from "Likely to Need Services" to
- * "Account in Danger", built from the three trend signals already above
- * plus a new Customer-Experience ticket signal (how many of this
- * customer's last 90 days' Service Tickets needed more than one
- * scheduled dispatch -- see connectwise-opportunity-sync-core.php and
- * opportunity-scoring.php's relationships_account_opportunity_score() for
- * the full scoring writeup, including why it's explicitly a first cut,
- * not a tuned spec). customers.php's detail action returns this same
- * score for a single customer's own profile -- see that file's header.
+ *                        contact_count }, ... ] }
  *
  * gauges is deliberately a flat, ordered array (not a fixed set of named
  * fields) so more tiles can be added later -- per Michael, "there will be a
@@ -55,7 +41,7 @@
  * and still shown in the customer list's "Tickets YTD" column and each
  * customer's own dashboard).
  *
- * billing_trend / ticket_trend / contact_trend all use the exact same
+ * billing_trend / ticket_trend use the exact same
  * recent-3-vs-prior-3-month shared helper (relationships_cw_activity_billing_series_from_totals()
  * in connectwise-activity.php) as their respective detail-view trends, so a
  * customer's trend badge here always means the same thing it means on their
@@ -84,8 +70,6 @@ require_once __DIR__ . '/territory-access.php';
 require_once __DIR__ . '/connectwise-activity.php';
 require_once __DIR__ . '/connectwise-billing-sync-core.php';
 require_once __DIR__ . '/connectwise-ticket-history-sync-core.php';
-require_once __DIR__ . '/connectwise-contacts-sync-core.php';
-require_once __DIR__ . '/opportunity-scoring.php';
 require_once __DIR__ . '/sherweb-core.php';
 
 $pdo = relationships_db();
@@ -170,13 +154,6 @@ function relationships_leaderboard_rows(PDO $pdo, string $sql, array $params): a
     return $rows;
 }
 
-// Account Opportunity/Risk scoring (relationships_account_opportunity_score()
-// and friends) moved into its own shared file 2026-10-07 -- see
-// opportunity-scoring.php's header -- so customers.php's single-customer
-// detail view can compute the exact same score for its own "why this
-// rank" panel (per Michael's follow-up request) without a second,
-// drift-prone copy of the formula.
-
 if ($action === 'overview') {
     // Rep-based territory filtering (see territory-access.php) -- applied
     // both to the customer list below AND to the portfolio-wide billing
@@ -219,7 +196,7 @@ if ($action === 'overview') {
     // queries for the gauges (so they're correct regardless of list size)
     // rather than reintroducing a LIMIT that silently drops real data.
     $customerStmt = $pdo->prepare(
-        "SELECT id, name, is_peoplefirst, is_prospect_only, is_residential, cw_status_name, ticket_count_ytd, active_contact_count, has_recent_billing, territory_name, cx_issue_ticket_count_90d, cx_issue_synced_at, coordinator_name
+        "SELECT id, name, is_peoplefirst, is_prospect_only, is_residential, cw_status_name, ticket_count_ytd, active_contact_count, has_recent_billing, territory_name, coordinator_name
          FROM customers WHERE COALESCE(cw_bucket, '') != 'excluded' AND COALESCE(is_duplicate_hidden, 0) = 0 {$territoryFilter['sql']} ORDER BY name ASC"
     );
     $customerStmt->execute($territoryFilter['params']);
@@ -313,9 +290,6 @@ if ($action === 'overview') {
 
         $billingTrend = relationships_cw_billing_stored_series($pdo, $customerId)['trend'];
         $ticketTrend = relationships_cw_ticket_history_trend($pdo, $customerId);
-        $contactTrend = relationships_cw_contacts_trend($pdo, $customerId);
-        $cxIssueCount = (int) ($r['cx_issue_ticket_count_90d'] ?? 0);
-        $opportunity = relationships_account_opportunity_score($billingTrend, $ticketTrend, $contactTrend, $cxIssueCount);
 
         $customers[] = [
             'id' => $customerId,
@@ -334,11 +308,6 @@ if ($action === 'overview') {
             'ticket_count_ytd' => $ticketYtd,
             'ticket_trend' => $ticketTrend,
             'contact_count' => $contactCount,
-            'contact_trend' => $contactTrend,
-            'cx_issue_ticket_count_90d' => $cxIssueCount,
-            'cx_issue_synced_at' => $r['cx_issue_synced_at'],
-            'opportunity_score' => $opportunity['score'],
-            'opportunity_label' => $opportunity['label'],
         ];
     }
 

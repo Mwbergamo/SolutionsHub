@@ -158,8 +158,8 @@
     overviewLoading: false,
     overviewError: null,
     // Current sort for the per-customer overview list -- added 2026-09-10
-    // per Michael. column is 'name' | 'billing_trend' | 'ticket_count_ytd' |
-    // 'contact_count'; direction 'asc' (alphabetical A-Z for name, low-to-
+    // per Michael. column is 'name' | 'billing_trend' |
+    // 'ticket_count_ytd'; direction 'asc' (alphabetical A-Z for name, low-to-
     // high for the numeric/trend columns) or 'desc' (Z-A / high-to-low).
     // Purely a display concern -- re-sorts state.overview.customers on
     // every render rather than mutating the fetched data.
@@ -176,17 +176,12 @@
     // Resets each time a list is opened, like the other overview filters.
     outgrowTerritory: null,
     // "Group by Territory" toggle for the main Total Customers list --
-    // added 2026-10-05 per Michael's "organized by ... territory" ask for
-    // the Account Opportunity/Risk ranking. Purely a display concern, same
+    // added 2026-10-05 per Michael. Purely a display concern, same
     // spirit as overviewSort: groups state.overview.customers by
     // territory_name (see connectwise-territory-sync-core.php) rather than
     // showing one flat list. Off by default, and (like overviewStatusFilter)
     // never persisted across list opens.
     overviewGroupByTerritory: false,
-    // Opportunity/Risk rank explainer popover -- added 2026-10-06, see
-    // opportunityPopoverHtml() for the shape and why a single shared piece
-    // of state (not one per row) is used.
-    opportunityPopover: null,
     // Front-page customer list is hidden by default (2026-09-23, per
     // Michael: the front page is a team dashboard + global action items
     // list, not a customer directory) -- clicking the Total Customers
@@ -4674,16 +4669,10 @@
       return el && document.activeElement === el ? { start: el.selectionStart, end: el.selectionEnd } : null;
     })();
     // Same idea for the Overview list's own scroll position (added
-    // 2026-10-07, per Michael: hovering/clicking the Opportunity/Risk badge
-    // was jumping a scrolled customer list back to the top) -- re-creating
+    // 2026-10-07) -- re-creating
     // .overview-list via innerHTML always resets its scrollTop to 0, so
     // read it here before the swap and put it back after. This is a
-    // general safety net for *any* render() call that happens while that
-    // list is scrolled, not just the popover path -- the popover's own
-    // hover/click handlers below go further and avoid calling render() at
-    // all, which is the real fix for that specific jump; this is the
-    // backstop for every other action that still re-renders the whole page
-    // (sorting, filtering, grouping, etc.) while the list is scrolled.
+    // safety net for any render() while that list is scrolled.
     var overviewScroll = captureOverviewListScroll();
     root.innerHTML = topbarHtml() + '<div class="main">' + mainHtml() + '</div>' + todoCalModalHtml() + briefingModalHtml();
     bindEvents();
@@ -6038,250 +6027,6 @@
     return '<span class="' + cls + '"' + title + '>' + icon + (pctText ? ' ' + pctText : '') + '</span>';
   }
 
-  // One trend's percent as plain text, for the Opportunity/Risk badge's
-  // tooltip below -- same null/"not enough history yet" handling as
-  // trendBadgeHtml(), just without the markup.
-  function overviewTrendTitleText(trend) {
-    if (!trend) return 'n/a';
-    if (trend.percent == null) return 'not enough history yet';
-    return (trend.direction === 'up' ? '+' : (trend.direction === 'down' ? '-' : '')) + trend.percent + '%';
-  }
-
-  // Account Opportunity/Risk badge -- added 2026-10-05 per Michael's
-  // "routine recommendation agent" request: ranks every account from
-  // "Likely to need services" (opportunity) to "Account in danger" (risk),
-  // using the exact score/label dashboard.php's
-  // relationships_account_opportunity_score() computes server-side (this
-  // is a FIRST CUT, not a tuned/confirmed spec -- see that function's own
-  // comment). Per this app's "always show the real underlying numbers, not
-  // just a badge" convention (same as every other trend/status indicator
-  // here), the title tooltip always spells out the three trend percents
-  // and the Customer-Experience ticket count that produced the score,
-  // rather than leaving the badge as an unexplained verdict. A score of
-  // null (no customers rows synced far enough to compute it, which
-  // shouldn't normally happen but degrades gracefully) renders as a dash.
-  function overviewOpportunityClass(label) {
-    if (label === 'Likely to need services') return 'opportunity';
-    if (label === 'Account in danger') return 'risk';
-    return 'stable';
-  }
-
-  // The badge itself no longer carries a native title tooltip -- clicking
-  // or hovering it instead opens the explainer popover below
-  // (opportunityPopoverHtml()), which shows the same information in a
-  // readable, always-visible bubble rather than the browser's own slow,
-  // plain-text tooltip. data-id ties the trigger back to a row in
-  // state.overview.customers for the popover to look up.
-  function opportunityBadgeHtml(c) {
-    if (c.opportunity_score == null) return '<span class="overview-dash">—</span>';
-    var cls = overviewOpportunityClass(c.opportunity_label);
-    var html = '<span class="opportunity-badge ' + cls + '" data-action="toggle-opportunity-popover" data-id="' + c.id + '" tabindex="0">' +
-        escapeHtml(c.opportunity_label) +
-        ' <span class="opportunity-score">' + (c.opportunity_score > 0 ? '+' : '') + c.opportunity_score + '</span>' +
-      '</span>';
-    if (c.cx_issue_ticket_count_90d) {
-      html += '<span class="cx-issue-chip" data-action="toggle-opportunity-popover" data-id="' + c.id + '">CX ' + c.cx_issue_ticket_count_90d + '</span>';
-    }
-    return html;
-  }
-
-  // ---- Opportunity/Risk rank explainer popover ---------------------------
-  // Added 2026-10-06 per Michael: "a summary bubble ... tells you why it's
-  // ranked that way." One shared element rather than one per row -- the
-  // Overview list can hold thousands of customers -- positioned with
-  // position:fixed from the hovered/clicked badge's actual screen location
-  // (computeOpportunityPopoverPosition() below), so it always lands next to
-  // the right row and is never clipped by .overview-list's own scrollbar:
-  // position:fixed escapes an ancestor's overflow:auto entirely (as long as
-  // no ancestor sets a CSS transform/filter, which none here do).
-  //
-  // state.opportunityPopover: { customerId, left, top, pinned } | null.
-  // pinned:false is a hover preview (closes on mouseout -- see
-  // onOpportunityMouseOver/Out below); pinned:true came from a click and
-  // stays open until clicked again or dismissed by clicking elsewhere (see
-  // the click-away check at the top of onRootClick).
-
-  // Mirrors dashboard.php's RELATIONSHIPS_OPPORTUNITY_WEIGHT_*/
-  // RELATIONSHIPS_OPPORTUNITY_CX_PENALTY_* constants, purely so this
-  // popover can show a per-signal point breakdown. MUST be kept in sync by
-  // hand if those server-side weights ever change -- relationships_account_
-  // opportunity_score() in dashboard.php is the actual source of truth for
-  // opportunity_score/opportunity_label everywhere else in this app; this
-  // never recomputes or overrides those, only re-derives the breakdown for
-  // display.
-  var OPPORTUNITY_WEIGHT_BILLING = 0.4;
-  var OPPORTUNITY_WEIGHT_TICKETS = 0.3;
-  var OPPORTUNITY_WEIGHT_CONTACTS = 0.3;
-  var OPPORTUNITY_CX_PENALTY_PER_TICKET = 15;
-  var OPPORTUNITY_CX_PENALTY_MAX = 60;
-
-  function opportunityContributionRowHtml(label, trend) {
-    var signed = overviewTrendSignedPercent(trend);
-    var weight = label === 'Billing trend' ? OPPORTUNITY_WEIGHT_BILLING
-      : (label === 'Ticket volume trend' ? OPPORTUNITY_WEIGHT_TICKETS : OPPORTUNITY_WEIGHT_CONTACTS);
-    var contribution = signed * weight;
-    var sign = contribution > 0.05 ? '+' : '';
-    var cls = contribution > 0.05 ? 'pos' : (contribution < -0.05 ? 'neg' : 'neutral');
-    return '<div class="opp-pop-row">' +
-      '<span class="opp-pop-label">' + escapeHtml(label) + ' <span class="opp-pop-weight">(' + Math.round(weight * 100) + '%)</span></span>' +
-      '<span class="opp-pop-trend">' + escapeHtml(overviewTrendTitleText(trend)) + '</span>' +
-      '<span class="opp-pop-contrib ' + cls + '">' + sign + contribution.toFixed(1) + ' pts</span>' +
-    '</div>';
-  }
-
-  // The per-signal rows + CX-penalty row + footer, with no title/subtitle --
-  // extracted 2026-10-07 from what was all of opportunityPopoverContentHtml()
-  // so the hover/click popover above AND the permanent report panel on the
-  // customer's own profile (opportunityReportPanelHtml() below) render the
-  // exact same breakdown from one function rather than two copies that
-  // could drift apart.
-  function opportunityBreakdownRowsHtml(c) {
-    var cxCount = c.cx_issue_ticket_count_90d || 0;
-    var cxPenalty = Math.min(OPPORTUNITY_CX_PENALTY_MAX, cxCount * OPPORTUNITY_CX_PENALTY_PER_TICKET);
-    return opportunityContributionRowHtml('Billing trend', c.billing_trend) +
-      opportunityContributionRowHtml('Ticket volume trend', c.ticket_trend) +
-      opportunityContributionRowHtml('Active contacts trend', c.contact_trend) +
-      '<div class="opp-pop-row">' +
-        '<span class="opp-pop-label">Customer-experience issues <span class="opp-pop-weight">(90d)</span></span>' +
-        '<span class="opp-pop-trend">' + cxCount + ' ticket' + (cxCount === 1 ? '' : 's') + ' needed repeat dispatch</span>' +
-        '<span class="opp-pop-contrib ' + (cxPenalty > 0 ? 'neg' : 'neutral') + '">' + (cxPenalty > 0 ? '-' : '') + cxPenalty.toFixed(1) + ' pts</span>' +
-      '</div>' +
-      '<div class="opp-pop-footer">Positive points pull toward “Likely to need services,” negative toward “Account in danger.” First-cut weights — not yet tuned against real accounts.</div>';
-  }
-
-  function opportunityPopoverContentHtml(c) {
-    return '<div class="opp-pop-title">' + escapeHtml(c.name) + '</div>' +
-      '<div class="opp-pop-subtitle">Why this rank: <strong class="opp-pop-label-' + overviewOpportunityClass(c.opportunity_label) + '">' + escapeHtml(c.opportunity_label) +
-        '</strong> (' + (c.opportunity_score > 0 ? '+' : '') + c.opportunity_score + ')</div>' +
-      opportunityBreakdownRowsHtml(c);
-  }
-
-  // Permanent "why ranked this way" report on the customer's own profile --
-  // added 2026-10-07 per Michael's follow-up to the popover: "I'd also
-  // like the popover data to show in the customer's profile. This will
-  // give the reps a direct report after their attention is brought to
-  // issues." Reuses opportunityBreakdownRowsHtml() so this never drifts
-  // from the Overview list's own popover, backed by the same
-  // billing_trend/ticket_trend/contact_trend/cx_issue_ticket_count_90d/
-  // opportunity_score/opportunity_label fields customers.php's detail
-  // action now returns (see that file's header) -- computed fresh from
-  // this customer's own synced data on every detail load, not carried
-  // over from the Overview list. Guarded the same way opportunityBadgeHtml()
-  // is: opportunity_score == null (no synced trend history yet) renders
-  // nothing rather than a misleading empty report.
-  function opportunityReportPanelHtml(customer) {
-    if (customer.opportunity_score == null) return '';
-    var cls = overviewOpportunityClass(customer.opportunity_label);
-    return '<div class="risk-scans-panel opportunity-report-panel">' +
-      '<div class="risk-scans-panel-header">' +
-        '<div class="view-title">Opportunity/Risk Report</div>' +
-        '<span class="opportunity-badge ' + cls + '">' + escapeHtml(customer.opportunity_label) +
-          ' <span class="opportunity-score">' + (customer.opportunity_score > 0 ? '+' : '') + customer.opportunity_score + '</span>' +
-        '</span>' +
-      '</div>' +
-      '<div class="opportunity-report-rows">' + opportunityBreakdownRowsHtml(customer) + '</div>' +
-    '</div>';
-  }
-
-  // Anchors the popover near the trigger badge without letting it run off
-  // the viewport -- clamped horizontally, and flipped above the badge
-  // instead of below when there isn't room underneath (estimated height,
-  // since the real height isn't known until the popover itself renders).
-  function computeOpportunityPopoverPosition(rect) {
-    var width = 280;
-    var estHeight = 210;
-    var left = Math.min(rect.left, window.innerWidth - width - 12);
-    left = Math.max(12, left);
-    var top = rect.bottom + 8;
-    if (top + estHeight > window.innerHeight - 12) {
-      top = rect.top - estHeight - 8;
-    }
-    return { left: left, top: Math.max(12, top) };
-  }
-
-  // Always emits the #opportunityPopover container, even when nothing is
-  // open -- hidden via inline display:none rather than omitted entirely
-  // (added 2026-10-07, alongside updateOpportunityPopoverDom() below). A
-  // real, persistent DOM node is what lets the hover/click handlers update
-  // the popover WITHOUT a full render() -- updateOpportunityPopoverDom()
-  // just mutates this one element directly. If the node didn't exist until
-  // the first hover, there'd be nothing for that direct update to grab,
-  // and render() would be unavoidable on first show.
-  function opportunityPopoverHtml() {
-    var pop = state.opportunityPopover;
-    var customers = (state.overview && state.overview.customers) || [];
-    var c = null;
-    if (pop) {
-      for (var i = 0; i < customers.length; i++) {
-        if (String(customers[i].id) === String(pop.customerId)) { c = customers[i]; break; }
-      }
-    }
-    if (!pop || !c) {
-      return '<div id="opportunityPopover" class="opportunity-popover" style="display:none;"></div>';
-    }
-    return '<div id="opportunityPopover" class="opportunity-popover" style="left:' + pop.left + 'px; top:' + pop.top + 'px;">' +
-      opportunityPopoverContentHtml(c) +
-    '</div>';
-  }
-
-  // Updates the one shared #opportunityPopover element in place from the
-  // current state.opportunityPopover, instead of calling render() --
-  // added 2026-10-07 per Michael: hovering/clicking the badge was
-  // triggering a full render() (root.innerHTML = ...), which re-creates
-  // .overview-list from scratch and resets its scroll position, jumping a
-  // scrolled customer list back to the top. A hover/click on this badge
-  // never needs to touch anything else on the page, so this talks to the
-  // popover element directly and leaves the rest of the DOM (and its
-  // scroll position) completely alone. Falls through to doing nothing if
-  // the popover node isn't currently in the DOM at all (e.g. the Overview
-  // list itself is collapsed/hidden) -- there's nothing to update then.
-  function updateOpportunityPopoverDom() {
-    var el = document.getElementById('opportunityPopover');
-    if (!el) return;
-    var pop = state.opportunityPopover;
-    var customers = (state.overview && state.overview.customers) || [];
-    var c = null;
-    if (pop) {
-      for (var i = 0; i < customers.length; i++) {
-        if (String(customers[i].id) === String(pop.customerId)) { c = customers[i]; break; }
-      }
-    }
-    if (!pop || !c) {
-      el.style.display = 'none';
-      return;
-    }
-    el.innerHTML = opportunityPopoverContentHtml(c);
-    el.style.left = pop.left + 'px';
-    el.style.top = pop.top + 'px';
-    el.style.display = '';
-  }
-
-  // Hover handlers (event-delegated on `root`, bound once alongside the
-  // other root listeners -- see the bottom of this file) -- a click-pinned
-  // popover (state.opportunityPopover.pinned) is left alone by hovering
-  // elsewhere; only another click, or the click-away check in onRootClick,
-  // closes it.
-  function onOpportunityMouseOver(e) {
-    var el = e.target.closest('[data-action="toggle-opportunity-popover"]');
-    if (!el) return;
-    if (state.opportunityPopover && state.opportunityPopover.pinned) return;
-    var oppId = el.getAttribute('data-id');
-    if (state.opportunityPopover && !state.opportunityPopover.pinned && String(state.opportunityPopover.customerId) === String(oppId)) return;
-    var pos = computeOpportunityPopoverPosition(el.getBoundingClientRect());
-    state.opportunityPopover = { customerId: oppId, left: pos.left, top: pos.top, pinned: false };
-    updateOpportunityPopoverDom();
-  }
-
-  function onOpportunityMouseOut(e) {
-    if (!state.opportunityPopover || state.opportunityPopover.pinned) return;
-    var leavingBadge = e.target.closest('[data-action="toggle-opportunity-popover"]');
-    var leavingPopover = e.target.closest('.opportunity-popover');
-    if (!leavingBadge && !leavingPopover) return;
-    var to = e.relatedTarget;
-    if (to && to.closest && (to.closest('.opportunity-popover') || to.closest('[data-action="toggle-opportunity-popover"]'))) return;
-    state.opportunityPopover = null;
-    updateOpportunityPopoverDom();
-  }
 
   // Rectangular KPI tiles under the search bar -- gauges is a flat ordered
   // array from the server (see dashboard.php's header for why), so this
@@ -6529,14 +6274,6 @@
     switch (column) {
       case 'billing_trend': return overviewTrendSignedPercent(c.billing_trend);
       case 'ticket_count_ytd': return c.ticket_count_ytd || 0;
-      case 'contact_count': return c.contact_count || 0;
-      // Opportunity/Risk column -- added 2026-10-05. Sorts by the signed
-      // score itself (positive = opportunity, negative = risk -- see
-      // relationships_account_opportunity_score() in dashboard.php), same
-      // "low to high" direction convention as every other numeric column
-      // here, so ascending puts the most at-risk accounts first and
-      // descending puts the biggest opportunities first.
-      case 'opportunity_score': return c.opportunity_score == null ? 0 : c.opportunity_score;
       case 'name':
       default:
         return (c.name || '').toLowerCase();
@@ -6569,7 +6306,7 @@
   }
 
   // Per-customer trend list: 6-month Agreement Billing trend, Service
-  // Tickets YTD + 6-month trend, and Active Contacts + 6-month trend, all
+  // Tickets YTD + 6-month trend, all
   // from synced local data (see dashboard.php). Reuses the same
   // data-action="select-customer" the search box already uses, so tapping
   // a row opens that customer's account summary exactly like a search
@@ -6702,7 +6439,7 @@
       return a.name.localeCompare(b.name);
     });
     var arrow = state.outgrowSortDir === 'desc' ? ' ▼' : ' ▲';
-    var html = '<div class="overview-list-wrap">' + terrBar +
+    var html = '<div class="overview-list-wrap outgrow-list">' + terrBar +
       '<div class="overview-list-header">' +
         '<div class="overview-col-name"><span class="overview-col-sort">Customer</span></div>' +
         '<div class="overview-col"><button class="overview-col-sort active" type="button" data-action="sort-outgrow" title="Flip between earliest-first and latest-first">Last OutGrow Touch' + arrow + '</button></div>' +
@@ -6726,21 +6463,13 @@
     return html;
   }
 
-  // One customer row, extracted 2026-10-05 so the territory-grouped and
-  // flat rendering paths in customerOverviewListHtml() below share the
-  // exact same row markup instead of drifting apart.
+  // One customer row, shared by the grouped and flat lists. Name, billing trend and tickets only, per
+  // Michael (2026-12-28) -- no badge, coordinator, contacts or score.
   function overviewRowHtml(c) {
-    var badge = c.is_peoplefirst ? peopleFirstBadgeHtml() : (c.is_prospect_only ? prospectBadgeHtml() : (c.is_residential ? residentialBadgeHtml() : ''));
     return '<div class="overview-row" data-action="select-customer" data-id="' + c.id + '">' +
-      '<div class="overview-col-name"><span class="overview-name">' + escapeHtml(c.name) + '</span>' + badge +
-        (!c.is_prospect_only && !c.is_residential && state.overview && state.overview.coordinator && state.overview.coordinator.synced
-          ? '<span class="overview-coord' + (c.coordinator_name ? '' : ' none') + '" title="Client Coordinator">' + (c.coordinator_name ? escapeHtml(c.coordinator_name) : 'No coordinator') + '</span>'
-          : '') +
-      '</div>' +
-      '<div class="overview-col">' + (trendBadgeHtml(c.billing_trend) || '<span class="overview-dash">—</span>') + '</div>' +
-      '<div class="overview-col"><span class="overview-count">' + c.ticket_count_ytd + '</span>' + trendBadgeHtml(c.ticket_trend) + '</div>' +
-      '<div class="overview-col"><span class="overview-count">' + c.contact_count + '</span>' + trendBadgeHtml(c.contact_trend) + '</div>' +
-      '<div class="overview-col overview-col-opportunity">' + opportunityBadgeHtml(c) + '</div>' +
+      '<div class="overview-col-name"><span class="overview-name">' + escapeHtml(c.name) + '</span></div>' +
+      '<div class="overview-col"><span class="overview-col-label">Billing trend</span>' + (trendBadgeHtml(c.billing_trend) || '<span class="overview-dash">—</span>') + '</div>' +
+      '<div class="overview-col"><span class="overview-col-label">Tickets YTD</span><span class="overview-count">' + c.ticket_count_ytd + '</span>' + trendBadgeHtml(c.ticket_trend) + '</div>' +
     '</div>';
   }
 
@@ -6750,8 +6479,7 @@
     var sorted = sortOverviewCustomers(filtered);
     // Territory grouping (added 2026-10-05, per Michael's "organized by
     // ... territory" ask) only applies to the main Total Customers list --
-    // Prospects/Residential keep their existing flat lists, since this
-    // Account Opportunity/Risk ranking is scoped to real customers.
+    // Prospects/Residential keep their flat lists.
     var groupByTerritory = !!state.overviewGroupByTerritory && state.overviewListMode === 'customers';
     var html = '<div class="overview-list-wrap">' +
       overviewFilterBarHtml(customers) +
@@ -6759,8 +6487,6 @@
         '<div class="overview-col-name">' + overviewHeaderCellHtml('name', 'Customer') + '</div>' +
         '<div class="overview-col">' + overviewHeaderCellHtml('billing_trend', 'Billing Trend (6mo)') + '</div>' +
         '<div class="overview-col">' + overviewHeaderCellHtml('ticket_count_ytd', 'Tickets YTD') + '</div>' +
-        '<div class="overview-col">' + overviewHeaderCellHtml('contact_count', 'Active Contacts') + '</div>' +
-        '<div class="overview-col overview-col-opportunity">' + overviewHeaderCellHtml('opportunity_score', 'Opportunity/Risk') + '</div>' +
       '</div>' +
       '<div class="overview-list">';
     if (!sorted.length) {
@@ -6793,7 +6519,7 @@
     } else {
       sorted.forEach(function (c) { html += overviewRowHtml(c); });
     }
-    html += '</div>' + opportunityPopoverHtml() + '</div>';
+    html += '</div></div>';
     return html;
   }
 
@@ -7852,8 +7578,8 @@
   // ---- Arrangeable dashboard cards (added 2026-10-07 per Michael) ---------
   // "Edit view" lets a rep drag the cards between two columns; the arrangement is saved per rep
   // (api/layout.php) and applied to every customer they open.
-  var LAYOUT_DEFAULT = { left: ['opportunity', 'outgrow', 'billing'], right: ['riskscans', 'documents', 'solutions', 'computers', 'activeservices', 'contact', 'activecontacts'] };
-  var LAYOUT_CARD_NAMES = { opportunity: 'Opportunity/Risk Report', contact: 'Contacts', outgrow: 'Outgrow Last Touch', riskscans: 'Risk Scans', documents: 'Documents', solutions: 'Solutions', computers: 'Computers (Automate)', activeservices: 'Active Services', billing: 'Monthly Billing', activecontacts: 'Active Contacts' };
+  var LAYOUT_DEFAULT = { left: ['outgrow', 'billing'], right: ['riskscans', 'documents', 'solutions', 'computers', 'activeservices', 'contact', 'activecontacts'] };
+  var LAYOUT_CARD_NAMES = { contact: 'Contacts', outgrow: 'Outgrow Last Touch', riskscans: 'Risk Scans', documents: 'Documents', solutions: 'Solutions', computers: 'Computers (Automate)', activeservices: 'Active Services', billing: 'Monthly Billing', activecontacts: 'Active Contacts' };
 
   function normalizeLayout(l) {
     var out = { left: [], right: [] }, seen = {};
@@ -7905,7 +7631,6 @@
   }
 
   function layoutCardInnerHtml(id, detail) {
-    if (id === 'opportunity') return opportunityReportPanelHtml(detail.customer);
     if (id === 'contact') return contactCardHtml();
     if (id === 'outgrow') return outgrowFieldHtml();
     if (id === 'riskscans') return riskScansPanelHtml(detail.customer.id);
@@ -10847,20 +10572,6 @@
   }
 
   function onRootClick(e) {
-    // Click-away dismissal for the pinned Opportunity/Risk popover (added
-    // 2026-10-06) -- runs before the data-action dispatch below so a click
-    // anywhere else, including empty space with no data-action at all,
-    // closes a pinned popover rather than only another element's own click
-    // handler doing it. A click back on the badge itself (or inside the
-    // popover) is left alone -- the dispatch below handles that toggle.
-    if (state.opportunityPopover && state.opportunityPopover.pinned) {
-      var withinOpportunityPopover = e.target.closest('.opportunity-popover, [data-action="toggle-opportunity-popover"]');
-      if (!withinOpportunityPopover) {
-        state.opportunityPopover = null;
-        updateOpportunityPopoverDom();
-      }
-    }
-
     var el = e.target.closest('[data-action]');
     if (!el) return;
     var action = el.getAttribute('data-action');
@@ -11292,15 +11003,6 @@
     } else if (action === 'toggle-overview-group-territory') {
       state.overviewGroupByTerritory = !state.overviewGroupByTerritory;
       render();
-    } else if (action === 'toggle-opportunity-popover') {
-      var oppId = el.getAttribute('data-id');
-      if (state.opportunityPopover && state.opportunityPopover.pinned && String(state.opportunityPopover.customerId) === String(oppId)) {
-        state.opportunityPopover = null;
-      } else {
-        var oppPos = computeOpportunityPopoverPosition(el.getBoundingClientRect());
-        state.opportunityPopover = { customerId: oppId, left: oppPos.left, top: oppPos.top, pinned: true };
-      }
-      updateOpportunityPopoverDom();
     } else if (action === 'toggle-overview-status') {
       var status = el.getAttribute('data-status');
       var filterMap = state.overviewStatusFilter || {};
@@ -11704,15 +11406,6 @@
   root.addEventListener('dragover', onLayoutDragOver);
   root.addEventListener('drop', onLayoutDrop);
   root.addEventListener('dragend', onLayoutDragEnd);
-  // Opportunity/Risk popover hover support (added 2026-10-06) -- mouseover/
-  // mouseout don't bubble in the usual sense (they fire per-element, not
-  // delegatable the way 'click' is), but their non-bubbling cousins
-  // 'mouseenter'/'mouseleave' aren't delegatable either; 'mouseover'/
-  // 'mouseout' DO bubble, so the same single-listener-on-root pattern as
-  // onRootClick works here too -- see onOpportunityMouseOver/Out for the
-  // e.target.closest() delegation.
-  root.addEventListener('mouseover', onOpportunityMouseOver);
-  root.addEventListener('mouseout', onOpportunityMouseOut);
   root.addEventListener('input', onProspectInput);
   root.addEventListener('input', onRenewalLinkInput);
   root.addEventListener('change', onProspectInput);
