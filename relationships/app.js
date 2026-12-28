@@ -388,6 +388,7 @@
     // drag layout untouched.
     customerPaneView: null,
     financeRecap: null, // api/finance-recap.php?action=get for the open customer
+    financeRecapOpen: false, // the full recap under the Agreement Profit card
     financeRecapError: null,
     financeRecapSync: null, // { pending, total } while a sync runs from the card
     accountContactsLoading: false,
@@ -731,10 +732,6 @@
         return;
       }
       state.user = r.data.user;
-      if (state.user.can_view_finance_recap) { // CRCs, account managers and Client Finance (relationships_can_view_finance_recap())
-        LAYOUT_CARD_NAMES.recap = 'Billing Recap';
-        LAYOUT_DEFAULT.left.push('recap');
-      }
       render();
       loadLayout();
       loadOverview();
@@ -2525,6 +2522,7 @@
         loadAutomate(id);
         resetSherwebCustomerState();
         loadSherwebCustomer(id);
+        state.financeRecapOpen = false;
         loadFinanceRecap(id);
         resetActiveServicesState();
         if (state.pendingFocus) {
@@ -6926,9 +6924,11 @@
     }
 
     var todoHtml = todoCardHtml(detail);
-    if (!ticketsHtml && !todoHtml) return '';
+    var recapHtml = financeRecapCardHtml();
+    if (!ticketsHtml && !todoHtml && !recapHtml) return '';
 
-    var html = '<div class="activity-panel">' + ticketsHtml + todoHtml + '</div>';
+    var html = '<div class="activity-panel">' + ticketsHtml + todoHtml + recapHtml + '</div>';
+    if (recapHtml && state.financeRecapOpen) html += financeRecapPanelHtml();
     html += activityDrilldownHtml(detail);
     html += todoDrilldownHtml(detail);
     return html;
@@ -7914,7 +7914,6 @@
     if (id === 'computers') return automatePanelHtml(detail.customer);
     if (id === 'activeservices') return activeServicesPanelHtml(detail.customer);
     if (id === 'billing') return monthlyBillingPanelHtml(detail);
-    if (id === 'recap') return financeRecapPanelHtml();
     if (id === 'activecontacts') return accountContactsDrilldownHtml(detail);
     return '';
   }
@@ -8396,7 +8395,7 @@
     return h + '</div>';
   }
 
-  // ---- Billing Recap card (api/finance-recap.php) -------------------------
+  // ---- Billing Recap (api/finance-recap.php) -------------------------
   // Added 2026-12-28 per Michael: ConnectWise's Company Finance > Recap on the customer's page, same
   // rows and columns. CRCs, account managers and Client Finance see it (see boot()); only Client Finance can sync.
 
@@ -8462,23 +8461,62 @@
     return (v < 0 ? '-' : '') + (kind === 'money' ? '$' : '') + s + (kind === 'percent' ? '%' : '');
   }
 
-  function financeRecapTableHtml(title, rows, periods, data) {
+  function financeRecapTableHtml(title, rows, periods, data, colorMargin) {
     var keys = Object.keys(periods);
     return '<div class="recap-scroll"><table class="recap-table"><thead><tr><th scope="col">' + title + '</th>' +
       keys.map(function (k) { return '<th scope="col">' + escapeHtml(periods[k]) + '</th>'; }).join('') + '</tr></thead><tbody>' +
       rows.map(function (row) {
         return '<tr class="' + (row[3] ? 'recap-' + row[3] : '') + '"><th scope="row">' + row[0] + '</th>' + keys.map(function (k) {
           var v = data[k][row[1]];
-          return '<td' + (v < 0 && row[1] !== 'credit_memos' ? ' class="recap-loss"' : '') + '>' + financeRecapValue(v, row[2]) + '</td>';
+          return '<td' + (colorMargin && row[1] === 'margin' ? ' class="recap-' + financeRecapLevel(v) + '"' : v < 0 && row[1] !== 'credit_memos' ? ' class="recap-loss"' : '') + '>' + financeRecapValue(v, row[2]) + '</td>';
         }).join('') + '</tr>';
       }).join('') + '</tbody></table></div>';
+  }
+
+  // Michael's bands (2026-12-28) for an agreement's profit %: 50 and up gold, 20 up to 50 green, below 20 red.
+  function financeRecapLevel(v) {
+    if (v == null) return 'none';
+    v = Number(v.toFixed(1)); // as shown on the card, so "20.0%" is never red
+    return v >= 50 ? 'gold' : v >= 20 ? 'green' : 'red';
+  }
+
+  // The summary card in the top row: the Agreements % line as three gauges. Click for the full recap.
+  function financeRecapCardHtml() {
+    var d = state.financeRecap;
+    if (!state.user || !state.user.can_view_finance_recap || (d && !d.available)) return '';
+    var sub, gauges = '';
+    if (state.financeRecapSync) sub = 'Syncing…';
+    else if (state.financeRecapError) sub = 'Couldn’t load — click for details';
+    else if (!d) sub = 'Loading…';
+    else if (!d.sync.last_synced_at) sub = 'Not synced yet — click for details';
+    else {
+      var year = d.recap.periods.last_year.slice(0, 4);
+      sub = (state.financeRecapOpen ? 'Click to hide' : 'Click to view') + ' the full billing recap';
+      gauges = '<div class="recap-gauges">' + [['mtd', 'MTD'], ['ytd', 'YTD'], ['last_year', year]].map(function (g) {
+        return financeRecapGaugeHtml(d.recap.agreements[g[0]].margin, g[1]);
+      }).join('') + '</div>';
+    }
+    return '<button class="activity-card recap-card" type="button" data-action="recap-toggle" aria-expanded="' + !!state.financeRecapOpen + '">' +
+      '<div class="activity-card-label">Agreement Profit</div>' + gauges +
+      '<div class="activity-card-sub">' + sub + '</div></button>';
+  }
+
+  // A half-circle dial, 0 to 100%. A loss leaves it empty; no agreement billing shows a dash.
+  function financeRecapGaugeHtml(v, label) {
+    var fill = v == null ? 0 : Math.max(0, Math.min(100, v));
+    var arc = 'M8 46 A38 38 0 0 1 84 46';
+    var text = v == null ? '—' : (Math.abs(v) >= 1000 ? Math.round(v).toLocaleString('en-US') : v.toFixed(1)) + '%';
+    return '<div class="recap-gauge recap-' + financeRecapLevel(v) + '"' + (v == null ? ' title="No agreement billing in this period"' : '') + '>' +
+      '<svg viewBox="0 0 92 52" aria-hidden="true"><path class="recap-gauge-track" d="' + arc + '"></path>' +
+        (fill > 0 ? '<path class="recap-gauge-fill" pathLength="100" stroke-dasharray="' + fill + ' 200" d="' + arc + '"></path>' : '') + '</svg>' +
+      '<div class="recap-gauge-value">' + text + '</div><div class="recap-gauge-label">' + label + '</div></div>';
   }
 
   function financeRecapPanelHtml() {
     var d = state.financeRecap;
     var sync = state.financeRecapSync;
     if (d && !d.available) return ''; // not a ConnectWise company
-    var h = '<div class="risk-scans-panel recap-panel"><div class="risk-scans-panel-header"><div class="view-title">Billing Recap</div>' +
+    var h = '<div class="risk-scans-panel recap-panel"><div class="risk-scans-panel-header"><div class="recap-title">' + activityDrilldownBackBtn('recap-toggle', 'Close') + '<div class="view-title">Billing Recap</div></div>' +
       (state.user.can_sync_finance_recap ? '<button type="button" class="solution-btn" data-action="recap-sync"' + (sync ? ' disabled' : '') + '>' +
         (sync ? 'Syncing… ' + (sync.total ? (sync.total - sync.pending) + ' of ' + sync.total : '') : 'Sync') + '</button>' : '') + '</div>';
     if (state.financeRecapError) h += '<div class="error-banner">' + escapeHtml(state.financeRecapError) + '</div>';
@@ -8493,7 +8531,7 @@
     if (missing > 0) notes.push('Up to ' + financeRecapValue(missing, 'hours') + ' hours have no employee cost from ConnectWise, so cost is understated and profit overstated.');
     if (notes.length) h += '<div class="recap-note">' + notes.join('<br>') + '</div>';
     h += financeRecapTableHtml('Billing', FINANCE_RECAP_ROWS, d.recap.periods, d.recap.billing);
-    h += financeRecapTableHtml('Agreements', FINANCE_RECAP_AGREEMENT_ROWS, d.recap.periods, d.recap.agreements);
+    h += financeRecapTableHtml('Agreements', FINANCE_RECAP_AGREEMENT_ROWS, d.recap.periods, d.recap.agreements, true);
     return h + '<div class="activity-card-sub">Last synced ' + escapeHtml(fmtTimestamp(d.sync.last_synced_at)) + '. Refreshes nightly.</div></div>';
   }
 
@@ -11532,6 +11570,9 @@
       nudgeLayoutCard(el.getAttribute('data-card'), parseInt(el.getAttribute('data-dir'), 10));
     } else if (action === 'layout-side') {
       moveLayoutCard(el.getAttribute('data-card'), el.getAttribute('data-col'), null);
+    } else if (action === 'recap-toggle') {
+      state.financeRecapOpen = !state.financeRecapOpen;
+      render();
     } else if (action === 'recap-sync') {
       syncFinanceRecap();
     } else if (action === 'automate-toggle') {

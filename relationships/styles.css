@@ -1823,13 +1823,14 @@ a { color: inherit; }
 
 .activity-panel {
   margin-top: 20px;
-  display: grid;
-  grid-template-columns: 220px minmax(0, 1fr);
+  display: flex;
+  flex-wrap: wrap;
   gap: 16px;
 }
+.activity-panel > .activity-card { flex: 1 1 200px; max-width: 260px; }
 
 @media (max-width: 700px) {
-  .activity-panel { grid-template-columns: 1fr; }
+  .activity-panel > .activity-card { flex-basis: 100%; max-width: none; }
 }
 
 .activity-card {
@@ -1849,7 +1850,6 @@ a { color: inherit; }
 
 .activity-card.loading-card,
 .activity-card.error-card {
-  grid-column: 1 / -1;
   font-size: 12.5px;
 }
 .activity-card.error-card {
@@ -1892,7 +1892,6 @@ a { color: inherit; }
    with Service Tickets YTD, plus a color state driven by todoCardHtml():
    white = no open to-dos, green = open to-dos exist but none overdue,
    red = at least one overdue. */
-.activity-card.todo-card { max-width: 260px; }
 .activity-card.todo-green {
   border-color: rgba(74, 222, 128, 0.35);
   background: rgba(74, 222, 128, 0.07);
@@ -4227,3 +4226,23 @@ table.top-clients-table tr:first-child td { font-weight: 600; }
 .recap-table .recap-gap th, .recap-table .recap-gap td { padding-top: 18px; }
 .recap-table .recap-loss { color: #A7242F; font-weight: 700; }
 .recap-note { margin-top: 12px; padding: 10px 12px; font-size: 12px; line-height: 1.5; color: #7D5E0F; background: oklch(0.78 0.15 85 / 0.16); border-radius: 10px; }
+
+/* Agreement Profit card: the recap's Agreements % as three gauges (2026-12-28).
+   Gold 50+, green 20 to 50, red below 20 -- see financeRecapLevel(). */
+.activity-panel > .activity-card.recap-card { flex: 2 1 340px; max-width: 460px; }
+.activity-panel > .activity-card.loading-card,
+.activity-panel > .activity-card.error-card { flex: 1 1 100%; max-width: none; }
+.recap-gauges { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 8px; }
+.recap-gauge { position: relative; text-align: center; }
+.recap-gauge svg { display: block; width: 100%; max-width: 104px; margin: 0 auto; }
+.recap-gauge path { fill: none; stroke-width: 9; stroke-linecap: round; }
+.recap-gauge-track { stroke: #E8EBF2; }
+.recap-gauge-value { margin-top: -20px; font-family: 'Plus Jakarta Sans', sans-serif; font-size: 16px; font-weight: 700; }
+.recap-gauge-label { margin-top: 2px; font-size: 11px; font-weight: 600; color: #5A6275; }
+.recap-gold { color: #8A6200; } .recap-gold .recap-gauge-fill { stroke: #E9B52B; }
+.recap-green { color: #4F6F0C; } .recap-green .recap-gauge-fill { stroke: #9DC22C; }
+.recap-red { color: #B42318; } .recap-red .recap-gauge-fill { stroke: #D9463A; }
+.recap-red .recap-gauge-track { stroke: #F6DAD6; }
+.recap-none { color: #6B7387; }
+.recap-panel { margin-top: 20px; }
+.recap-title { display: flex; align-items: center; gap: 12px; }

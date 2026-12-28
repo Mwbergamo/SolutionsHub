@@ -3,6 +3,7 @@
  * Fields: date (YYYY-MM-DD), title, text (1-2 sentences), articles [article ids to link].
  */
 window.HELP_CHANGELOG = [
+  { date: '2026-12-28', title: 'Agreement Profit card', text: 'The Billing Recap is now a card next to Service Tickets and To-Dos: three gauges for agreement profit this month, this year and last year. Gold is 50% and up, green is 20% up to 50%, red is below 20%. Click it for the full recap.', articles: [] },
   { date: '2026-12-28', title: 'Customer sections are now icons', text: 'Risk Scans, Documents, Solutions, Contacts, Computers, Active Contacts and Active Services moved from the menu on the right to icons under the customer\'s name, so the dashboard uses the full width.', articles: ['rel-customer-pane'] },
   { date: '2026-12-28', title: 'Cleaner customer header', text: 'Favorites is now a star next to the customer\'s name: click it and it turns gold. Under the name are icons for Service Summary (was Print Service Summary), Create Check-in Report and Collections (was Open Balance Report).', articles: ['rel-customer-header'] },
   { date: '2026-12-28', title: 'Daily Digest: profitability alerts', text: 'The Daily Digest email now flags accounts whose agreement is losing money this year, and accounts whose Non-Billed Agreement Hours last month were at least 25% above their usual month. Client Coordinators and territory managers see their own accounts.', articles: [] },
