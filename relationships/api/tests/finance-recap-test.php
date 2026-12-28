@@ -36,20 +36,24 @@ $cw = [
         ['id' => 9, 'company' => null, 'timeStart' => '2026-12-06T15:00:00Z'],    // internal time
     ],
     '/finance/invoices' => [
-        ['id' => 100, 'date' => '2026-12-10T00:00:00Z', 'company' => ['id' => 5], 'type' => 'Standard', 'applyToType' => 'All', 'total' => 1000, 'productTotal' => 400, 'expenseTotal' => 25],
+        ['id' => 100, 'date' => '2026-12-10T00:00:00Z', 'company' => ['id' => 5], 'type' => 'Standard', 'applyToType' => 'All', 'total' => 1060, 'salesTax' => 60, 'subtotal' => 1000, 'productTotal' => 400, 'expenseTotal' => 25],
         ['id' => 101, 'date' => '2026-12-01T00:00:00Z', 'company' => ['id' => 5], 'type' => 'Agreement', 'applyToType' => 'Agreement', 'total' => 500, 'productTotal' => 500],
         ['id' => 102, 'date' => '2025-12-31T00:00:00Z', 'company' => ['id' => 5], 'type' => 'CreditMemo', 'applyToType' => 'All', 'total' => -80],
     ],
     '/procurement/products' => [
-        ['id' => 1, 'invoice' => ['id' => 100], 'quantity' => 2, 'price' => 200, 'cost' => 150],
-        ['id' => 2, 'invoice' => ['id' => 101], 'quantity' => 1, 'extPrice' => 500, 'extCost' => 420, 'agreement' => ['id' => 9]],
+        ['id' => 1, 'invoice' => ['id' => 100], 'quantity' => 2, 'price' => 200.004, 'cost' => 150.004, 'extCost' => 0], // rounded to the cent; extCost ignored
+        ['id' => 2, 'invoice' => ['id' => 101], 'quantity' => 1, 'price' => 500, 'cost' => 420, 'agreement' => ['id' => 9]],
+        ['id' => 4, 'invoice' => ['id' => 101], 'quantity' => 1, 'price' => 70, 'cost' => 10, 'billableOption' => 'DoNotBill', 'agreement' => ['id' => 9]],
+        ['id' => 5, 'invoice' => ['id' => 100], 'quantity' => 1, 'price' => 0, 'cost' => 0, 'agreement' => ['id' => 9]],
         ['id' => 3, 'invoice' => ['id' => 101], 'quantity' => 1, 'cost' => 999, 'cancelledFlag' => true],
     ],
-    '/expense/entries' => [['id' => 1, 'company' => ['id' => 5], 'date' => '2026-11-25T00:00:00Z', 'amount' => 30, 'status' => 'Billed', 'invoice' => ['id' => 100]]],
+    '/expense/entries' => [['id' => 1, 'company' => ['id' => 5], 'date' => '2026-11-25T00:00:00Z', 'type' => ['id' => 1], 'amount' => 208, 'billAmount' => 150.8, 'status' => 'Billed', 'invoice' => ['id' => 100]]],
+    '/expense/types' => [['id' => 1, 'mileageFlag' => true], ['id' => 2, 'mileageFlag' => false]],
 ];
 $down = false;
 $list = function (string $path, string $cond) use (&$cw, &$down): array {
     if ($down) { throw new RuntimeException('CW down'); }
+    if ($path === '/expense/types') { return $cw[$path]; }
     if ($path === '/procurement/products') {
         preg_match('/\((.*)\)/', $cond, $m);
         return array_values(array_filter($cw[$path], static fn ($p) => in_array((string) $p['invoice']['id'], explode(',', $m[1]), true)));
@@ -68,12 +72,14 @@ $runAll();
 
 $r = finance_recap_build($pdo, 5, $today);
 $b = $r['billing']['mtd'];
-check('hours by row', [$b['billed_hours'], $b['agreement_hours'], $b['wip_hours'], $b['unapproved_hours'], $b['non_billable_hours'], $b['written_off_hours'], $b['total_hours']], [5.0, 4.0, 2.0, 1.0, 3.0, 1.5, 16.5]);
+check('hours by row', [$b['billed_hours'], $b['agreement_hours'], $b['wip_hours'], $b['unapproved_hours'], $b['non_billable_hours'], $b['written_off_hours'], $b['total_hours']], [0.0, 4.0, 2.0, 1.0, 3.0, 1.5, 11.5]);
+check('billed hours sit in the month worked (Nov), not invoiced (Dec)', $r['billing']['ytd']['billed_hours'], 5.0);
 check('late-night Nov 30 entry stays in November', $r['billing']['ytd']['non_billable_hours'], 4.0);
 check('employee cost by work date: 11.5h x $50; Nov 5h x $60 only in YTD', [$b['employee_cost'], $r['billing']['ytd']['employee_cost']], [575.0, 875.0]);
-check('product and expense cost by invoice date; cancelled product ignored', [$b['product_cost'], $b['expense_cost'], $b['billed_products'], $b['billed_expenses']], [720.0, 30.0, 900.0, 25.0]);
-check('gross profit and %', [$b['revenue'], $b['total_cost'], $b['gross_profit'], $b['margin']], [1500.0, 1325.0, 175.0, 11.67]);
-check('agreement section: time + products on the agreement', $r['agreements']['mtd'], ['revenue' => 500.0, 'cost' => 620.0, 'gross_profit' => -120.0, 'margin' => -24.0]);
+check('products: rounded units, no Do Not Bill or cancelled; mileage in dollars', [$b['product_cost'], $b['expense_cost'], $b['billed_products'], $b['billed_expenses']], [720.0, 150.8, 900.0, 25.0]);
+check('revenue before sales tax, gross profit and %', [$b['revenue'], $b['total_cost'], $b['gross_profit'], $b['margin']], [1500.0, 1445.8, 54.2, 3.61]);
+check('agreement section: time + products on the agreement', $r['agreements']['mtd'], ['revenue' => 500.0, 'cost' => 630.0, 'gross_profit' => -130.0, 'margin' => -26.0]);
+check('part-covered time counts its covered share', [finance_recap_agreement_share(['agreement_id' => 9, 'status' => 'readytobill', 'billable_option' => 'billable', 'wip_hours' => 4, 'agreement_hours' => 1]), finance_recap_agreement_share(['agreement_id' => null, 'status' => 'billed', 'billable_option' => 'billable', 'wip_hours' => 4, 'agreement_hours' => 1])], [0.25, 0.0]);
 check('credit memo', [$r['billing']['last_year_month']['credit_memos'], $r['billing']['last_year']['total']], [-80.0, -80.0]);
 check('no revenue: % is blank', $r['agreements']['last_year']['margin'], null);
 check('missing employee cost is reported, not counted as $0', $r['missing_cost']['ytd'], ['entries' => 1, 'hours' => 1.0]);
@@ -86,12 +92,12 @@ $pdo->exec("UPDATE sync_jobs SET synced_at = datetime('now', '-1 day')");
 check('next night: 3 recent months only', finance_recap_sync_start($pdo, false, $today), 9);
 $down = true;
 $s = $runAll();
-check('ConnectWise down: failures recorded, last numbers kept', [$s['failed'], finance_recap_build($pdo, 5, $today)['billing']['mtd']['total_hours']], [9, 16.5]);
+check('ConnectWise down: failures recorded, last numbers kept', [$s['failed'], finance_recap_build($pdo, 5, $today)['billing']['mtd']['total_hours']], [9, 11.5]);
 $down = false;
 array_shift($cw['/time/entries']); // entry 1 deleted in ConnectWise
 check('failed jobs are retried', finance_recap_sync_start($pdo, false, $today), 9);
 $runAll();
-check('deleted entry disappears', finance_recap_build($pdo, 5, $today)['billing']['mtd']['total_hours'], 12.5);
+check('deleted entry disappears', finance_recap_build($pdo, 5, $today)['billing']['mtd']['total_hours'], 7.5);
 
 echo $fails ? "\n$fails FAILED\n" : "\nALL PASSED\n";
 exit($fails ? 1 : 0);

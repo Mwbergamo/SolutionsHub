@@ -10,6 +10,7 @@
  * GET  ?action=get&customer_id=N      -> { ok, available, recap, matched, sync }
  * GET  ?action=status                 -> { ok, sync }
  * GET  ?action=diagnose&customer_id=N -> every candidate total per period + one raw time entry, for matching the live Recap
+ * GET  ?action=rows&customer_id=N[&month=YYYY-MM] -> every stored time entry on an agreement, and that month's raw from ConnectWise
  * POST ?action=start { all?: bool }   -> queues what's due: { ok, queued }
  * POST ?action=step                   -> runs one job; call until done: { ok, done, pending, failed, total, ... }
  */
@@ -69,6 +70,24 @@ try {
             $sample = ['error' => $e->getMessage()];
         }
         relationships_respond(200, ['ok' => true, 'recap' => finance_recap_build($pdo, $cw), 'candidates' => finance_recap_diagnose($pdo, $cw), 'raw_time_entry' => $sample, 'sync' => finance_recap_sync_status($pdo)]);
+    }
+    if ($action === 'rows') {
+        $cw = finance_recap_requested_company($rel, $allowedTerritories);
+        $q = $pdo->prepare('SELECT id, month, status, billable_option, actual_hours, wip_hours, invoice_hours, agreement_hours, hourly_cost, work_type, invoice_id FROM time_entries WHERE cw_company_id = :c AND agreement_id IS NOT NULL ORDER BY id');
+        $q->execute([':c' => $cw ?? 0]);
+        $raw = [];
+        $month = (string) ($_GET['month'] ?? '');
+        if ($cw !== null && preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $month)) {
+            [$from, $to] = finance_recap_month_bounds($month, true);
+            foreach (relationships_cw_list('/time/entries', "company/id=$cw and timeStart>=[$from] and timeStart<[$to]", [
+                'id', 'status', 'billableOption', 'actualHours', 'hoursBilled', 'invoiceHours', 'hoursDeduct', 'hourlyRate', 'hourlyCost', 'overageRate',
+                'agreementHours', 'agreementAmount', 'agreementAdjustment', 'adjustment', 'extendedInvoiceAmount', 'invoiceReady', 'agreement', 'invoice', 'workType', 'workRole',
+            ], 1000) as $t) {
+                unset($t['_info']);
+                $raw[] = $t;
+            }
+        }
+        relationships_respond(200, ['ok' => true, 'time' => $q->fetchAll(PDO::FETCH_ASSOC), 'raw' => $raw]);
     }
     if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
         relationships_respond(405, ['ok' => false, 'error' => 'Method not allowed.']);
