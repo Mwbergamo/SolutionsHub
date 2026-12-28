@@ -2,8 +2,10 @@
 /**
  * relationships/api/finance-recap.php
  *
- * The Billing Recap card on a customer (finance-recap-core.php). Shows employee cost and margin, so every
- * action needs the Client Finance allow-list (auth/client-finance-access.php), not just a sign-in.
+ * The Billing Recap card on a customer (finance-recap-core.php). Shows employee cost and margin, so a
+ * sign-in isn't enough: CRCs, account managers and the Client Finance group can read it
+ * (relationships_can_view_finance_recap()). Syncing and diagnose are the Client Finance group's only --
+ * a sync covers every customer, and diagnose shows an individual's hourly cost.
  *
  * GET  ?action=get&customer_id=N      -> { ok, available, recap, matched, sync }
  * GET  ?action=status                 -> { ok, sync }
@@ -24,10 +26,13 @@ $allowedTerritories = relationships_allowed_territories($rel);
 if (session_status() === PHP_SESSION_ACTIVE) {
     session_write_close(); // a sync step takes a while; don't block this person's other requests
 }
-if (!client_finance_email_allowed((string) ($user['email'] ?? ''))) {
+$action = (string) ($_GET['action'] ?? '');
+if (!relationships_can_view_finance_recap($rel, $user)) {
     relationships_respond(403, ['ok' => false, 'error' => 'You do not have access to the Billing Recap.']);
 }
-$action = (string) ($_GET['action'] ?? '');
+if ($action !== 'get' && !client_finance_email_allowed((string) ($user['email'] ?? ''))) {
+    relationships_respond(403, ['ok' => false, 'error' => 'Only the Client Finance group can sync the Billing Recap.']);
+}
 $pdo = finance_recap_db();
 
 /** The ConnectWise company id for ?customer_id=, or null for a customer that isn't linked. */

@@ -35,8 +35,8 @@ if ($action === 'me') {
     if ($user !== null) {
         $user['is_territory_admin'] = relationships_is_territory_admin_email((string) ($user['email'] ?? ''));
         // Billing Recap card (2026-12-28): cosmetic here, enforced in finance-recap.php.
-        require_once __DIR__ . '/../../auth/client-finance-access.php';
-        $user['can_view_finance_recap'] = client_finance_email_allowed((string) ($user['email'] ?? ''));
+        $user['can_view_finance_recap'] = relationships_can_view_finance_recap($pdo, $user);
+        $user['can_sync_finance_recap'] = client_finance_email_allowed((string) ($user['email'] ?? ''));
     }
     relationships_respond(200, ['ok' => true, 'user' => $user]);
 }

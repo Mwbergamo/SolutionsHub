@@ -269,6 +269,23 @@ function relationships_coordinator_context(PDO $pdo, ?array $allowedTerritories,
 }
 
 /**
+ * Who sees the Billing Recap card (finance-recap.php): the Client Finance group, plus -- per Michael,
+ * 2026-12-28 -- every CRC (a Client Coordinator on any active client) and account manager (anyone with a
+ * territory in Territory Admin). They see it on every customer they can already open.
+ */
+function relationships_can_view_finance_recap(PDO $pdo, ?array $user): bool
+{
+    require_once __DIR__ . '/../../auth/client-finance-access.php';
+    $email = (string) ($user['email'] ?? '');
+    if ($email === '') {
+        return false;
+    }
+    return client_finance_email_allowed($email)
+        || relationships_allowed_territories_for_email($pdo, $email) !== null
+        || relationships_coordinator_context($pdo, null, $user, 'all')['my_name'] !== null;
+}
+
+/**
  * Single-customer gate for detail/action endpoints (customers.php's
  * `detail` action, peoplefirst.php's `log`, meetings.php's per-customer
  * actions, etc). Call after loading the customer row's territory_name.

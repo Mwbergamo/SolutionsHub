@@ -731,7 +731,7 @@
         return;
       }
       state.user = r.data.user;
-      if (state.user.can_view_finance_recap) { // Client Finance people only -- the card shows cost and margin
+      if (state.user.can_view_finance_recap) { // CRCs, account managers and Client Finance (relationships_can_view_finance_recap())
         LAYOUT_CARD_NAMES.recap = 'Billing Recap';
         LAYOUT_DEFAULT.left.push('recap');
       }
@@ -8381,7 +8381,7 @@
 
   // ---- Billing Recap card (api/finance-recap.php) -------------------------
   // Added 2026-12-28 per Michael: ConnectWise's Company Finance > Recap on the customer's page, same
-  // rows and columns. Client Finance people only (see boot()).
+  // rows and columns. CRCs, account managers and Client Finance see it (see boot()); only Client Finance can sync.
 
   function loadFinanceRecap(customerId) {
     if (!state.user || !state.user.can_view_finance_recap) return;
@@ -8462,12 +8462,12 @@
     var sync = state.financeRecapSync;
     if (d && !d.available) return ''; // not a ConnectWise company
     var h = '<div class="risk-scans-panel recap-panel"><div class="risk-scans-panel-header"><div class="view-title">Billing Recap</div>' +
-      '<button type="button" class="solution-btn" data-action="recap-sync"' + (sync ? ' disabled' : '') + '>' +
-        (sync ? 'Syncing… ' + (sync.total ? (sync.total - sync.pending) + ' of ' + sync.total : '') : 'Sync') + '</button></div>';
+      (state.user.can_sync_finance_recap ? '<button type="button" class="solution-btn" data-action="recap-sync"' + (sync ? ' disabled' : '') + '>' +
+        (sync ? 'Syncing… ' + (sync.total ? (sync.total - sync.pending) + ' of ' + sync.total : '') : 'Sync') + '</button>' : '') + '</div>';
     if (state.financeRecapError) h += '<div class="error-banner">' + escapeHtml(state.financeRecapError) + '</div>';
     if (!d) return h + (state.financeRecapError ? '' : '<div class="loading">Loading…</div>') + '</div>';
     if (!d.sync.last_synced_at) {
-      return h + '<div class="roster-empty">' + (sync ? 'The first sync covers about two years for every customer. Keep this page open.' : 'Not synced yet. Press Sync to pull about two years of time, invoices and products from ConnectWise, or wait for tonight’s sync.') + '</div></div>';
+      return h + '<div class="roster-empty">' + (sync ? 'The first sync covers about two years for every customer. Keep this page open.' : !state.user.can_sync_finance_recap ? 'Not synced yet. Check back tomorrow.' : 'Not synced yet. Press Sync to pull about two years of time, invoices and products from ConnectWise, or wait for tonight’s sync.') + '</div></div>';
     }
     var notes = [];
     if (!d.matched) notes.push('These numbers haven’t been checked against ConnectWise’s own Recap yet. Use ConnectWise for decisions until this note is gone.');
