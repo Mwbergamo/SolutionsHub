@@ -208,7 +208,10 @@ check('hours climbing', finance_recap_alerts($recap, 102, false, $today), ['loss
 check('small jump, and a yearly-billed customer: no alert', [finance_recap_alerts($recap, 103, false, $today), finance_recap_alerts($recap, 107, true, $today)], [null, null]);
 $bill(101, '2026-12', -50000);
 check('January looks at all of last year', finance_recap_alerts($recap, 101, false, '2027-01-04')['loss']['period'], 'all of 2026');
+$pdo->exec("INSERT INTO customers (id, name, is_mock, connectwise_id) VALUES (50, 'CodeBlue Technology, LLC.', 0, '250')");
+$bill(250, '2026-03', 1); $work(250, '2026-03', 500, 100);
 $data = daily_digest_build($pdo, $today);
+check('our own company is never an alert', in_array('CodeBlue Technology, LLC.', array_column($data['profit'], 'customer_name'), true), false);
 check('go to the CRC and the territory manager, biggest loss first', [array_column($data['people']['Jake Bradshaw']['profit'], 'customer_name'), array_column($data['people']['Chester Sienko']['profit'], 'customer_name'), $data['people']['Claire Hayden']['profit']],
     [['Northgate Builders', 'Crescent Insurance'], ['Northgate Builders', 'Crescent Insurance'], []]);
 $rep = daily_digest_email_for($data, 'Jake Bradshaw');

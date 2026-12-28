@@ -38,14 +38,12 @@
  *     shows 268.99 non-billable hours and 0 written off.
  *   - Employee Cost covers every hour entered, whatever its status: cost / Total Hours is a steady
  *     $66-77 in all four columns; leaving WIP and unapproved out would make December $103+.
- * Set FINANCE_RECAP_MATCHED to true once the numbers have been checked; until then the card says so.
  */
 
 declare(strict_types=1);
 
 require_once __DIR__ . '/connectwise.php';
 
-const FINANCE_RECAP_MATCHED = false;
 const FINANCE_RECAP_LEAD_MONTHS = 3;   // time/expenses this long before last January can sit on its invoices
 const FINANCE_RECAP_RECENT_MONTHS = 3; // refreshed nightly; older months weekly
 const FINANCE_RECAP_SCHEMA = 3;         // bump when a table changes: the cache is dropped and re-synced

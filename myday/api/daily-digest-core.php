@@ -418,7 +418,8 @@ function daily_digest_build(PDO $pdo, ?string $today = null): array
         $profitNote = finance_recap_alerts_blocked($recap);
         $rows = $profitNote !== null ? [] : $pdo->query(
             "SELECT c.name, c.connectwise_id, c.billing_cadence, c.territory_name, c.coordinator_name, c.coordinator_identifier FROM customers c
-              WHERE {$activeCustomer} AND COALESCE(c.is_prospect_only, 0) = 0 AND c.connectwise_id GLOB '[0-9]*'"
+              WHERE {$activeCustomer} AND COALESCE(c.is_prospect_only, 0) = 0 AND c.connectwise_id GLOB '[0-9]*'
+                AND c.name NOT LIKE 'CodeBlue Technology%'" // our own company: internal time, never a loss
         )->fetchAll(PDO::FETCH_ASSOC);
         foreach ($rows as $c) {
             $alerts = finance_recap_alerts($recap, (int) $c['connectwise_id'], $c['billing_cadence'] === 'annual', $today);

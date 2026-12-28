@@ -7,7 +7,7 @@
  * (relationships_can_view_finance_recap()). Syncing and diagnose are the Client Finance group's only --
  * a sync covers every customer, and diagnose shows an individual's hourly cost.
  *
- * GET  ?action=get&customer_id=N      -> { ok, available, recap, matched, sync }
+ * GET  ?action=get&customer_id=N      -> { ok, available, recap, sync }
  * GET  ?action=status                 -> { ok, sync }
  * GET  ?action=diagnose&customer_id=N -> every candidate total per period + one raw time entry, for matching the live Recap
  * GET  ?action=rows&customer_id=N[&month=YYYY-MM] -> every stored time entry on an agreement, and that month's raw from ConnectWise
@@ -53,7 +53,7 @@ function finance_recap_requested_company(PDO $rel, ?array $allowedTerritories): 
 try {
     if ($action === 'get') {
         $cw = finance_recap_requested_company($rel, $allowedTerritories);
-        relationships_respond(200, ['ok' => true, 'available' => $cw !== null, 'recap' => $cw === null ? null : finance_recap_build($pdo, $cw), 'matched' => FINANCE_RECAP_MATCHED, 'sync' => finance_recap_sync_status($pdo)]);
+        relationships_respond(200, ['ok' => true, 'available' => $cw !== null, 'recap' => $cw === null ? null : finance_recap_build($pdo, $cw), 'sync' => finance_recap_sync_status($pdo)]);
     }
     if ($action === 'status') {
         relationships_respond(200, ['ok' => true, 'sync' => finance_recap_sync_status($pdo)]);
