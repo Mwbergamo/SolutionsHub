@@ -379,7 +379,7 @@
     // (accountContactsEditingId), buffered in accountContactsEditDraft
     // until Save -- same fixed-id-input pattern as every other
     // single-draft form in this file (e.g. taskDraftDescription).
-    // Dashboard right-side menu / left-pane content (added 2026-10-13
+    // Which section icon is open in place of the dashboard (added 2026-10-13
     // per Michael) -- null shows the normal dashboard view in the left
     // pane; set to a right-column layout card id (e.g. 'riskscans') to
     // show that card's full content there instead, menu stays visible
@@ -7924,7 +7924,7 @@
     var edit = !!state.layoutEdit;
     var html = '';
     if (edit) {
-      html += '<div class="layout-edit-banner"><span><strong>Edit view</strong> - drag a card by its bar (or use the arrows) to rearrange. Your layout is saved automatically and used for every customer.</span>' +
+      html += '<div class="layout-edit-banner"><span><strong>Edit view</strong> - drag a card by its bar (or use the arrows) to rearrange. Left-column cards stay on the page; right-column cards open from the icons under the name. Your layout is saved automatically and used for every customer.</span>' +
         '<button type="button" class="layout-reset-btn" data-action="layout-reset">Reset to default</button>' +
         (state.layoutSaveError ? '<span class="layout-edit-error">' + escapeHtml(state.layoutSaveError) + '</span>' : '') + '</div>';
     }
@@ -8050,19 +8050,13 @@
     return html;
   }
 
-  // The new right-side menu + left-pane content, added 2026-10-13 per
-  // Michael (not used while Edit View is open -- see customerDashboardHtml).
-  // state.customerPaneView is null for the normal dashboard view, or one of
-  // the current layout's right-column card ids once a menu item is clicked.
-  // Forces open the 3 cards that default to collapsed (solutions/computers/
-  // activeservices) so clicking a menu item always shows real content on the
-  // first click -- see the 'pane-open' click handler.
+  // The normal dashboard, or one section in its place when its icon under the customer's name is
+  // clicked (customerToolsHtml). Not used while Edit View is open -- see customerDashboardHtml.
+  // 'pane-open' also opens the 3 cards that default to collapsed (solutions/computers/activeservices).
   function customerPaneHtml(detail) {
     var l = currentLayout();
     var paneId = state.customerPaneView;
-    var html = '<div class="dashboard-grid">';
-
-    html += '<div class="pane-left">';
+    var html = '<div class="pane-left">';
     if (paneId && LAYOUT_CARD_NAMES[paneId]) {
       html += '<div class="pane-back-row">' +
         '<button type="button" class="pane-back-btn" data-action="pane-dashboard">← Dashboard</button>' +
@@ -8075,15 +8069,6 @@
       html += dashboardLowerHtml(detail);
     }
     html += '</div>'; // .pane-left
-
-    html += '<div class="pane-menu">';
-    l.right.forEach(function (id) {
-      if (!LAYOUT_CARD_NAMES[id]) return;
-      html += '<button type="button" class="pane-menu-item' + (id === paneId ? ' active' : '') + '" data-action="pane-open" data-card="' + id + '">' + escapeHtml(LAYOUT_CARD_NAMES[id]) + '</button>';
-    });
-    html += '</div>'; // .pane-menu
-
-    html += '</div>'; // .dashboard-grid
     return html;
   }
 
@@ -8091,9 +8076,43 @@
     var paths = {
       summary: '<path d="M7 8V3h10v5"></path><path d="M7 17H4v-7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v7h-3"></path><path d="M7 14h10v7H7z"></path>',
       checkin: '<rect x="5" y="4" width="14" height="17" rx="2"></rect><path d="M9 4V2.5h6V4"></path><path d="M9 13l2.2 2.2L15.5 11"></path>',
-      collections: '<circle cx="12" cy="12" r="9"></circle><path d="M14.8 9.2c-.5-1-1.6-1.4-2.8-1.4-1.6 0-2.8.8-2.8 2s1.1 1.7 2.8 2.1 3 .9 3 2.200-1.3 2.1-3 2.1c-1.4 0-2.6-.5-3-1.6M12 6v12"></path>'
+      collections: '<circle cx="12" cy="12" r="9"></circle><path d="M14.8 9.2c-.5-1-1.6-1.4-2.8-1.4-1.6 0-2.8.8-2.8 2s1.1 1.7 2.8 2.1 3 .9 3 2.200-1.3 2.1-3 2.1c-1.4 0-2.6-.5-3-1.6M12 6v12"></path>',
+      riskscans: '<path d="M12 3l8 3v6c0 4.500-3.200 7.800-8 9-4.800-1.200-8-4.500-8-9V6z"></path><path d="M12 8v5M12 16v.01"></path>',
+      documents: '<path d="M4 6a2 2 0 0 1 2-2h4l2 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"></path>',
+      solutions: '<path d="M9 18h6M10 21h4"></path><path d="M12 3a6 6 0 0 0-3.500 10.900c.6.400.9 1 .9 1.600h5.200c0-.6.3-1.200.9-1.600A6 6 0 0 0 12 3z"></path>',
+      contact: '<rect x="3" y="5" width="18" height="14" rx="2"></rect><circle cx="9" cy="11" r="2"></circle><path d="M5.800 16c.5-1.600 1.700-2.300 3.200-2.300s2.700.7 3.200 2.300M15 10h3M15 14h3"></path>',
+      computers: '<rect x="3" y="4" width="18" height="12" rx="2"></rect><path d="M8 20h8M12 16v4"></path>',
+      activecontacts: '<circle cx="9" cy="8" r="3.500"></circle><path d="M3 20c.4-3.600 2.800-5.500 6-5.500s5.600 1.900 6 5.500"></path><path d="M16 11.500l2 2 3.500-4"></path>',
+      activeservices: '<path d="M12 3l9 5-9 5-9-5z"></path><path d="M3 12.500l9 5 9-5"></path>'
     };
+    if (!paths[name]) paths[name] = '<rect x="4" y="4" width="16" height="16" rx="3"></rect><path d="M8 9h8M8 13h8"></path>';
     return '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + paths[name] + '</svg>';
+  }
+
+  // Icons under the customer's name (2026-12-28, per Michael). Row 1: the three tools, then Risk Scans,
+  // Documents, Solutions, Contacts and Computers. Row 2: Active Contacts, Active Services. The section icons
+  // replaced the right-hand menu: each opens its card in place of the dashboard ('pane-open'). Only cards in
+  // the rep's right-hand Edit View column get one; any other card moved there joins row 2.
+  var CUSTOMER_SECTION_ICONS = ['riskscans', 'documents', 'solutions', 'contact', 'computers'];
+  var CUSTOMER_SECTION_ICONS_ROW2 = ['activecontacts', 'activeservices'];
+
+  function customerToolsHtml(customer) {
+    var section = function (id) {
+      var on = state.customerPaneView === id;
+      return '<button type="button" class="customer-tool' + (on ? ' active' : '') + '" data-action="pane-open" data-card="' + id + '" aria-pressed="' + on + '">' + customerToolIcon(id) + '<span>' + escapeHtml(id === 'computers' ? 'Computers' : LAYOUT_CARD_NAMES[id]) + '</span></button>';
+    };
+    var right = state.layoutEdit ? [] : currentLayout().right; // while editing, the cards themselves are on the page
+    var row1 = CUSTOMER_SECTION_ICONS.filter(function (id) { return right.indexOf(id) >= 0; });
+    var row2 = CUSTOMER_SECTION_ICONS_ROW2.filter(function (id) { return right.indexOf(id) >= 0; })
+      .concat(right.filter(function (id) { return CUSTOMER_SECTION_ICONS.concat(CUSTOMER_SECTION_ICONS_ROW2).indexOf(id) < 0; }));
+    return '<div class="customer-tools">' +
+        '<button class="customer-tool" type="button" data-action="open-print-summary" title="Print a one-page service summary">' + customerToolIcon('summary') + '<span>Service Summary</span></button>' +
+        // Customer Check-in Report Writer (2026-12-17) -- see checkin-report.js.
+        '<a class="customer-tool" href="checkin-report.html?customer=' + encodeURIComponent(customer.id) + '" target="_blank" rel="noopener" title="Build a check-in report (opens in a new tab)">' + customerToolIcon('checkin') + '<span>Create Check-in Report</span></a>' +
+        (customer.connectwise_id ? '<a class="customer-tool" href="../collections/index.html?cw_company=' + encodeURIComponent(customer.connectwise_id) + '" target="_blank" rel="noopener" title="Open balance report (opens in a new tab)">' + customerToolIcon('collections') + '<span>Collections</span></a>' : '') +
+        row1.map(section).join('') +
+      '</div>' +
+      (row2.length ? '<div class="customer-tools">' + row2.map(section).join('') + '</div>' : '');
   }
 
   function customerDashboardHtml(detail) {
@@ -8113,16 +8132,10 @@
           : '') +
       '</div>' +
       '<div class="customer-header-right">' +
-        // Icon row under the name (2026-12-28, per Michael).
-        '<div class="customer-tools">' +
-          '<button class="customer-tool" type="button" data-action="open-print-summary" title="Print a one-page service summary">' + customerToolIcon('summary') + '<span>Service Summary</span></button>' +
-          // Customer Check-in Report Writer (2026-12-17) -- see checkin-report.js.
-          '<a class="customer-tool" href="checkin-report.html?customer=' + encodeURIComponent(detail.customer.id) + '" target="_blank" rel="noopener" title="Build a check-in report (opens in a new tab)">' + customerToolIcon('checkin') + '<span>Create Check-in Report</span></a>' +
-          (detail.customer.connectwise_id ? '<a class="customer-tool" href="../collections/index.html?cw_company=' + encodeURIComponent(detail.customer.connectwise_id) + '" target="_blank" rel="noopener" title="Open balance report (opens in a new tab)">' + customerToolIcon('collections') + '<span>Collections</span></a>' : '') +
-        '</div>' +
         '<button class="change-customer-btn' + (state.layoutEdit ? ' layout-edit-on' : '') + '" type="button" data-action="layout-edit-toggle">' + (state.layoutEdit ? 'Done editing' : 'Edit view') + '</button>' +
         '<button class="change-customer-btn" type="button" data-action="change-customer">Search a different customer</button>' +
       '</div>' +
+      customerToolsHtml(detail.customer) +
     '</div>';
 
 
@@ -8144,15 +8157,7 @@
       html += '<div class="residential-note">Residential — ConnectWise Company status is Residential.</div>';
     }
 
-    // 2026-10-13 per Michael: a right-side menu (Risk Scans, Documents,
-    // Solutions, Computers, Active Services, Contacts, Active Contacts)
-    // whose expanded content shows in the left pane; the always-visible
-    // dashboard view (Opportunity/Risk, Outgrow, Monthly Billing, Meetings,
-    // Meeting To-Dos, then the pillar grid) is what the left pane shows by
-    // default. Edit View is untouched -- while editing, the original
-    // two-column drag layout still renders exactly as before, and the
-    // dashboard content below it is unaffected either way, just repositioned
-    // (Meetings now renders above the pillar grid instead of beside it).
+    // Edit View shows every card in its two columns; otherwise the right column's cards open from the icons.
     if (state.layoutEdit) {
       html += dashboardCardsHtml(detail);
       html += activityPanelHtml(detail);

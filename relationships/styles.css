@@ -863,6 +863,8 @@ a { color: inherit; }
 }
 
 .customer-header-left {
+  flex: 1 1 260px;
+  min-width: 0;
   display: flex;
   align-items: baseline;
   gap: 12px;
@@ -1298,24 +1300,24 @@ a { color: inherit; }
 .peoplefirst-summary-number { font-size: 16px; font-weight: 700; }
 
 .customer-header-right {
-  width: 100%;
   display: flex;
   align-items: center;
   gap: 14px;
   flex-wrap: wrap;
 }
-.customer-header-right .customer-tools { margin-right: auto; }
 
 /* Icon row under the customer's name (2026-12-28) */
-.customer-tools { display: flex; gap: 6px; flex-wrap: wrap; margin-left: -12px; }
+.customer-tools { display: flex; gap: 2px; flex-wrap: wrap; width: 100%; margin-left: -10px; }
+.customer-tools + .customer-tools { margin-top: -12px; }
 .customer-tool {
   display: flex; flex-direction: column; align-items: center; gap: 6px;
-  background: transparent; border: none; border-radius: 12px; padding: 10px 12px;
+  background: transparent; border: none; border-radius: 12px; padding: 10px;
   color: #2F5BB8; font-family: inherit; font-size: 12px; font-weight: 600; line-height: 1.2; text-decoration: none; cursor: pointer;
 }
 .customer-tool span { color: #2C3550; }
 .customer-tool:hover { background: #E6EEFB; }
-.customer-tool:hover span { color: #2F5BB8; }
+.customer-tool:hover span, .customer-tool.active span { color: #2F5BB8; }
+.customer-tool.active { background: #E6EEFB; }
 
 .change-customer-btn {
   background: transparent;
@@ -3844,14 +3846,9 @@ a { color: inherit; }
 .dup-hidden-title { font-weight: 600; margin-top: 8px; }
 .dup-hidden-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 14px; border: 1px solid #E2E6EE; border-radius: 12px; margin-top: 8px; }
 
-/* Dashboard right-side menu + left-pane content, added 2026-10-13 per
-   Michael -- replaces the old always-the-same stack of cards with a menu
-   of right-column cards (Risk Scans, Documents, Solutions, Computers,
-   Active Services, Contacts, Active Contacts) whose selected item's full
-   content takes over the left pane. Reuses .dashboard-grid for the
-   left/menu split, so the same 300px-menu / stacked-on-mobile behavior
-   applies. Only renders outside Edit View -- see customerPaneHtml. */
-.pane-left { display: flex; flex-direction: column; gap: 26px; min-width: 0; }
+/* A section opened from the icons under the customer's name, in place of the
+   dashboard -- see customerPaneHtml. */
+.pane-left { display: flex; flex-direction: column; gap: 26px; min-width: 0; margin-top: 26px; }
 
 .pane-back-row { display: flex; align-items: center; gap: 16px; margin-bottom: 4px; }
 .pane-back-btn {
@@ -3861,17 +3858,6 @@ a { color: inherit; }
 }
 .pane-back-btn:hover { background: oklch(0.4 0.08 255 / 0.24); }
 
-.pane-menu { display: flex; flex-direction: column; gap: 8px; }
-.pane-menu-item {
-  display: block; width: 100%; text-align: left; font-family: inherit; font-size: 13.5px; font-weight: 600;
-  color: #2C3550; background: #FFFFFF; border: 1px solid #E2E6EE;
-  border-radius: 12px; padding: 13px 16px; cursor: pointer; transition: background .12s, border-color .12s, color .12s;
-}
-.pane-menu-item:hover { border-color: oklch(0.4 0.08 255 / 0.5); color: #1A2238; }
-.pane-menu-item.active {
-  color: #2F5BB8; border-color: #4D7BD6; background: oklch(0.4 0.08 255 / 0.14);
-}
-@media (max-width: 860px) { .pane-menu { flex-direction: row; flex-wrap: wrap; } .pane-menu-item { width: auto; flex: 1 1 auto; } }
 /* Top 50 Clients modal -- added 2026-10-22 per Michael's "Top 50" clients
    request. Relationships had no full-page popover/modal pattern before
    this -- ported from commissions/styles.css's .modal-backdrop/.modal/
