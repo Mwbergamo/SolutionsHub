@@ -276,6 +276,28 @@ try {
     fwrite(STDERR, "Territory + Client Coordinator sync failed: {$territoryError}\n");
 }
 
+// Billing Recap (added 2026-12-28): ConnectWise's Company Finance > Recap for every customer
+// (finance-recap-core.php). The first run pulls about two years; after that, recent months nightly and
+// older ones weekly. A failed month keeps its last good numbers and is retried the next night.
+echo "\n[" . date('c') . "] Starting Billing Recap sync...\n";
+$recapError = null;
+try {
+    require_once __DIR__ . '/finance-recap-core.php';
+    $recapPdo = finance_recap_db();
+    echo 'Queued ' . finance_recap_sync_start($recapPdo) . " month job(s).\n";
+    do {
+        $recapResult = finance_recap_sync_step($recapPdo);
+        if ($recapResult['error'] !== null) {
+            $recapError = $recapResult['error'];
+            fwrite(STDERR, "  - {$recapResult['job']['month']} {$recapResult['job']['part']}: {$recapResult['error']}\n");
+        }
+    } while (!$recapResult['done']);
+    echo "[" . date('c') . "] Done. {$recapResult['failed']} of {$recapResult['total']} month job(s) failed.\n";
+} catch (Throwable $e) {
+    $recapError = $e->getMessage();
+    fwrite(STDERR, "Billing Recap sync failed: {$recapError}\n");
+}
+
 // To-do assignees (added 2026-12-07): every active CodeBlue ConnectWise member, for the Outlook
 // add-in's "Assigned to" list (cw-members-core.php). A failure keeps yesterday's list.
 echo "\n[" . date('c') . "] Refreshing ConnectWise members (to-do assignees)...\n";
@@ -297,4 +319,5 @@ exit((
     || $opportunityResult['totals']['error'] > 0
     || $ytdBillingError !== null
     || $membersError !== null
+    || $recapError !== null
 ) ? 1 : 0);

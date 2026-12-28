@@ -1,0 +1,532 @@
+<?php
+/**
+ * relationships/api/finance-recap-core.php
+ *
+ * ConnectWise's Company Finance > Recap, per customer, inside Relationships -- added 2026-12-28 per
+ * Michael: "It keeps track of Billed Hours, Non-Billed Agreement Hours and Written-off hours ... there
+ * is no warning currently for sinking profitability ... I need the same data within Relationship Manager."
+ *
+ * ConnectWise's API has no Recap endpoint that we know of, so this copies the records the Recap adds up
+ * and does the same arithmetic. Records (not totals) are kept so a row can be corrected without
+ * another sync, and so alerts can later name the ticket or engineer behind a number.
+ *
+ * Own database (data/finance-recap.sqlite): tens of thousands of time entries, rewritten nightly,
+ * shouldn't hold locks on relationships.sqlite. It is only a cache -- safe to delete and re-sync.
+ *
+ * Sync: one job per (month, part). Every call covers ALL companies, so a full pull is a few hundred
+ * ConnectWise calls. The current and previous two months refresh nightly; older months weekly,
+ * because time can still be approved, invoiced or moved to an agreement long after it was entered.
+ *
+ * ===== HOW EACH ROW IS CALCULATED =====
+ * Confirmed from Michael's Koalafi screenshots (2026-12-28), all four columns:
+ *   - Total Hours = billed + non-billed agreement + WIP + unapproved + non-billable + written-off,
+ *     so every time entry counts in exactly one row.
+ *   - Revenue = invoices + credit memos. Total Cost = employee + expense + product. GP = the difference.
+ * Inferred, and to be checked against the live Recap with ?action=diagnose:
+ *   - Non-billable wins over status: ConnectWise writes Do Not Bill time off automatically, yet Koalafi
+ *     shows 268.99 non-billable hours and 0 written off.
+ *   - Employee Cost covers every hour entered, whatever its status: cost / Total Hours is a steady
+ *     $66-77 in all four columns; leaving WIP and unapproved out would make December $103+.
+ *   - Billed hours follow the invoice date; everything else follows the date the work was done.
+ *   - Which of the four hour fields each row uses, and whether Invoices includes sales tax.
+ * Set FINANCE_RECAP_MATCHED to true once the numbers have been checked; until then the card says so.
+ */
+
+declare(strict_types=1);
+
+require_once __DIR__ . '/connectwise.php';
+
+const FINANCE_RECAP_MATCHED = false;
+const FINANCE_RECAP_LEAD_MONTHS = 3;   // time/expenses this long before last January can sit on its invoices
+const FINANCE_RECAP_RECENT_MONTHS = 3; // refreshed nightly; older months weekly
+const FINANCE_RECAP_PARTS = ['time', 'expenses', 'billing'];
+
+function finance_recap_db(): PDO
+{
+    static $pdo = null;
+    if ($pdo === null) {
+        $pdo = new PDO('sqlite:' . __DIR__ . '/../data/finance-recap.sqlite');
+        $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $pdo->exec('PRAGMA journal_mode = WAL');
+        $pdo->exec('PRAGMA busy_timeout = 8000');
+        finance_recap_migrate($pdo);
+    }
+    return $pdo;
+}
+
+function finance_recap_migrate(PDO $pdo): void
+{
+    // month = the record's own month ("YYYY-MM"), Eastern. Hour fields are ConnectWise's: actual (as
+    // entered), wip (hoursBilled, after rounding), invoice, agreement (covered by the agreement).
+    $pdo->exec(<<<'SQL'
+        CREATE TABLE IF NOT EXISTS time_entries (
+            id INTEGER PRIMARY KEY,
+            month TEXT NOT NULL,
+            entry_date TEXT NOT NULL,
+            cw_company_id INTEGER NOT NULL,
+            status TEXT NOT NULL,
+            billable_option TEXT NOT NULL,
+            actual_hours REAL NOT NULL DEFAULT 0,
+            wip_hours REAL NOT NULL DEFAULT 0,
+            invoice_hours REAL NOT NULL DEFAULT 0,
+            agreement_hours REAL NOT NULL DEFAULT 0,
+            hourly_cost REAL,
+            agreement_id INTEGER,
+            invoice_id INTEGER,
+            member TEXT NOT NULL DEFAULT '',
+            work_type TEXT NOT NULL DEFAULT '',
+            charge_to_type TEXT NOT NULL DEFAULT '',
+            charge_to_id INTEGER
+        );
+        CREATE INDEX IF NOT EXISTS idx_fr_time_company ON time_entries(cw_company_id);
+        CREATE INDEX IF NOT EXISTS idx_fr_time_month ON time_entries(month);
+        CREATE TABLE IF NOT EXISTS invoices (
+            id INTEGER PRIMARY KEY,
+            month TEXT NOT NULL,
+            invoice_number TEXT NOT NULL DEFAULT '',
+            invoice_date TEXT NOT NULL,
+            cw_company_id INTEGER NOT NULL,
+            type TEXT NOT NULL DEFAULT '',
+            apply_to_type TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT '',
+            total REAL NOT NULL DEFAULT 0,
+            subtotal REAL NOT NULL DEFAULT 0,
+            sales_tax REAL NOT NULL DEFAULT 0,
+            service_total REAL NOT NULL DEFAULT 0,
+            expense_total REAL NOT NULL DEFAULT 0,
+            product_total REAL NOT NULL DEFAULT 0,
+            agreement_amount REAL NOT NULL DEFAULT 0
+        );
+        CREATE INDEX IF NOT EXISTS idx_fr_inv_company ON invoices(cw_company_id);
+        CREATE INDEX IF NOT EXISTS idx_fr_inv_month ON invoices(month);
+        CREATE TABLE IF NOT EXISTS products (
+            id INTEGER PRIMARY KEY,
+            invoice_id INTEGER NOT NULL,
+            agreement_id INTEGER,
+            price REAL NOT NULL DEFAULT 0,
+            cost REAL NOT NULL DEFAULT 0,
+            billable_option TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX IF NOT EXISTS idx_fr_prod_invoice ON products(invoice_id);
+        CREATE TABLE IF NOT EXISTS expenses (
+            id INTEGER PRIMARY KEY,
+            month TEXT NOT NULL,
+            entry_date TEXT NOT NULL,
+            cw_company_id INTEGER NOT NULL,
+            status TEXT NOT NULL DEFAULT '',
+            billable_option TEXT NOT NULL DEFAULT '',
+            amount REAL NOT NULL DEFAULT 0,
+            agreement_id INTEGER,
+            invoice_id INTEGER
+        );
+        CREATE INDEX IF NOT EXISTS idx_fr_exp_company ON expenses(cw_company_id);
+        CREATE INDEX IF NOT EXISTS idx_fr_exp_month ON expenses(month);
+        CREATE TABLE IF NOT EXISTS sync_jobs (
+            month TEXT NOT NULL,
+            part TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending',
+            synced_at TEXT,
+            rows_synced INTEGER,
+            error TEXT,
+            PRIMARY KEY (month, part)
+        );
+    SQL);
+}
+
+/* ------------------------------------------------------------------ dates */
+
+function finance_recap_today(): string
+{
+    return $GLOBALS['finance_recap_today'] ?? (new DateTimeImmutable('now', new DateTimeZone('America/New_York')))->format('Y-m-d');
+}
+
+/** Every month to keep, oldest first: last January minus the lead-in, through this month. */
+function finance_recap_months(string $today): array
+{
+    $d = (new DateTimeImmutable(((int) substr($today, 0, 4) - 1) . '-01-01'))->modify('-' . FINANCE_RECAP_LEAD_MONTHS . ' months');
+    $out = [];
+    for ($end = substr($today, 0, 7); $d->format('Y-m') <= $end; $d = $d->modify('+1 month')) {
+        $out[] = $d->format('Y-m');
+    }
+    return $out;
+}
+
+/** The Recap's four columns: key => [label, first month, last month]. */
+function finance_recap_periods(string $today): array
+{
+    $y = (int) substr($today, 0, 4);
+    $m = substr($today, 5, 2);
+    $mon = (new DateTimeImmutable($today))->format('M');
+    return [
+        'mtd' => ["$mon $y MTD", "$y-$m", "$y-$m"],
+        'last_year_month' => ["$mon " . ($y - 1) . ' Total', ($y - 1) . "-$m", ($y - 1) . "-$m"],
+        'ytd' => ["$y YTD", "$y-01", "$y-$m"],
+        'last_year' => [($y - 1) . ' Total', ($y - 1) . '-01', ($y - 1) . '-12'],
+    ];
+}
+
+/** [start, end) of an Eastern month as ConnectWise condition values. $utc: real timestamps, not date-only fields. */
+function finance_recap_month_bounds(string $month, bool $utc): array
+{
+    $start = new DateTimeImmutable($month . '-01 00:00:00', new DateTimeZone($utc ? 'America/New_York' : 'UTC'));
+    $z = new DateTimeZone('UTC');
+    return [$start->setTimezone($z)->format('Y-m-d\TH:i:s\Z'), $start->modify('+1 month')->setTimezone($z)->format('Y-m-d\TH:i:s\Z')];
+}
+
+/* ------------------------------------------------------------------ sync */
+
+/**
+ * Queues what's due: anything never synced or failed, recent months not refreshed in 12 hours, older
+ * months not refreshed in 6 days ($all = everything). Drops months outside the window. Returns jobs waiting.
+ */
+function finance_recap_sync_start(PDO $pdo, bool $all = false, ?string $today = null): int
+{
+    $months = finance_recap_months($today ?? finance_recap_today());
+    $pdo->beginTransaction();
+    $ins = $pdo->prepare("INSERT OR IGNORE INTO sync_jobs (month, part) VALUES (:m, :p)");
+    foreach ($months as $m) {
+        foreach (FINANCE_RECAP_PARTS as $p) {
+            $ins->execute([':m' => $m, ':p' => $p]);
+        }
+    }
+    $recentFrom = $months[max(0, count($months) - FINANCE_RECAP_RECENT_MONTHS)];
+    $pdo->prepare(
+        "UPDATE sync_jobs SET status = 'pending', error = NULL
+          WHERE :all = 1 OR status = 'error' OR synced_at IS NULL
+             OR (month >= :recent AND synced_at < datetime('now', '-12 hours'))
+             OR (month < :recent AND synced_at < datetime('now', '-6 days'))"
+    )->execute([':all' => $all ? 1 : 0, ':recent' => $recentFrom]);
+    foreach (['time_entries', 'expenses', 'sync_jobs'] as $t) {
+        $pdo->prepare("DELETE FROM $t WHERE month < :m")->execute([':m' => $months[0]]);
+    }
+    $pdo->prepare('DELETE FROM products WHERE invoice_id IN (SELECT id FROM invoices WHERE month < :m)')->execute([':m' => $months[0]]);
+    $pdo->prepare('DELETE FROM invoices WHERE month < :m')->execute([':m' => $months[0]]);
+    $pdo->commit();
+    return (int) $pdo->query("SELECT COUNT(*) FROM sync_jobs WHERE status = 'pending'")->fetchColumn();
+}
+
+/**
+ * Runs the next job (newest month first, so current numbers land soonest).
+ * $list (tests) stands in for relationships_cw_list(). A failure is recorded and keeps the old rows.
+ */
+function finance_recap_sync_step(PDO $pdo, ?callable $list = null): array
+{
+    $list ??= static fn (string $path, string $cond, array $fields): array => relationships_cw_list($path, $cond, $fields, 1000);
+    $job = $pdo->query("SELECT month, part FROM sync_jobs WHERE status = 'pending' ORDER BY month DESC, part ASC LIMIT 1")->fetch(PDO::FETCH_ASSOC);
+    $error = null;
+    if ($job !== false) {
+        $rows = null;
+        try {
+            $rows = match ($job['part']) {
+                'time' => finance_recap_sync_time($pdo, $job['month'], $list),
+                'expenses' => finance_recap_sync_expenses($pdo, $job['month'], $list),
+                'billing' => finance_recap_sync_billing($pdo, $job['month'], $list),
+            };
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            $error = $e->getMessage();
+        }
+        $pdo->prepare(
+            "UPDATE sync_jobs SET status = :s, error = :e, rows_synced = COALESCE(:n, rows_synced),
+                    synced_at = CASE WHEN :s2 = 'done' THEN datetime('now') ELSE synced_at END
+              WHERE month = :m AND part = :p"
+        )->execute([':s' => $error === null ? 'done' : 'error', ':s2' => $error === null ? 'done' : 'error', ':e' => $error === null ? null : substr($error, 0, 500), ':n' => $rows, ':m' => $job['month'], ':p' => $job['part']]);
+    }
+    $status = finance_recap_sync_status($pdo);
+    return ['job' => $job ?: null, 'error' => $error, 'done' => $status['pending'] === 0] + $status;
+}
+
+function finance_recap_sync_status(PDO $pdo): array
+{
+    $c = $pdo->query('SELECT status, COUNT(*) FROM sync_jobs GROUP BY status')->fetchAll(PDO::FETCH_KEY_PAIR);
+    return [
+        'pending' => (int) ($c['pending'] ?? 0),
+        'failed' => (int) ($c['error'] ?? 0),
+        'total' => array_sum(array_map('intval', $c)),
+        'never_synced' => (int) $pdo->query('SELECT COUNT(*) FROM sync_jobs WHERE synced_at IS NULL')->fetchColumn(),
+        'last_synced_at' => $pdo->query('SELECT MAX(synced_at) FROM sync_jobs')->fetchColumn() ?: null,
+        'last_error' => $pdo->query("SELECT month || ' ' || part || ': ' || error FROM sync_jobs WHERE status = 'error' ORDER BY month DESC LIMIT 1")->fetchColumn() ?: null,
+    ];
+}
+
+/** ConnectWise's enum-ish strings, comparable: "BilledAgreement" / "Billed Agreement" -> "billedagreement". */
+function finance_recap_key($v): string
+{
+    return strtolower((string) preg_replace('/[^A-Za-z]/', '', (string) $v));
+}
+
+/** hourlyCost arrives as text; null when ConnectWise withheld it or left it blank (never a silent $0). */
+function finance_recap_cost($v): ?float
+{
+    $s = preg_replace('/[^0-9.\-]/', '', (string) ($v ?? ''));
+    return is_numeric($s) ? (float) $s : null;
+}
+
+function finance_recap_ref(array $row, string $key): ?int
+{
+    $id = (int) ($row[$key]['id'] ?? 0);
+    return $id > 0 ? $id : null;
+}
+
+function finance_recap_sync_time(PDO $pdo, string $month, callable $list): int
+{
+    [$from, $to] = finance_recap_month_bounds($month, true);
+    $rows = $list('/time/entries', "timeStart>=[$from] and timeStart<[$to]", [
+        'id', 'company', 'timeStart', 'status', 'billableOption', 'actualHours', 'hoursBilled', 'invoiceHours', 'agreementHours',
+        'hourlyCost', 'agreement', 'invoice', 'member', 'workType', 'chargeToType', 'chargeToId',
+    ]);
+    $tz = new DateTimeZone('America/New_York');
+    $pdo->beginTransaction();
+    $pdo->prepare('DELETE FROM time_entries WHERE month = :m')->execute([':m' => $month]);
+    $ins = $pdo->prepare(
+        'INSERT OR REPLACE INTO time_entries (id, month, entry_date, cw_company_id, status, billable_option, actual_hours, wip_hours, invoice_hours,
+                agreement_hours, hourly_cost, agreement_id, invoice_id, member, work_type, charge_to_type, charge_to_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    );
+    $n = 0;
+    foreach ($rows as $t) {
+        $company = finance_recap_ref($t, 'company');
+        if ($company === null) {
+            continue; // internal time with no company (vacation, meetings) -- on nobody's Recap
+        }
+        $actual = (float) ($t['actualHours'] ?? 0);
+        $wip = isset($t['hoursBilled']) ? (float) $t['hoursBilled'] : $actual;
+        $ins->execute([
+            (int) $t['id'], $month, (new DateTimeImmutable((string) $t['timeStart']))->setTimezone($tz)->format('Y-m-d'), $company,
+            finance_recap_key($t['status'] ?? ''), finance_recap_key($t['billableOption'] ?? ''),
+            $actual, $wip, isset($t['invoiceHours']) ? (float) $t['invoiceHours'] : $wip, (float) ($t['agreementHours'] ?? 0),
+            finance_recap_cost($t['hourlyCost'] ?? null), finance_recap_ref($t, 'agreement'), finance_recap_ref($t, 'invoice'),
+            (string) ($t['member']['name'] ?? ''), (string) ($t['workType']['name'] ?? ''), (string) ($t['chargeToType'] ?? ''),
+            isset($t['chargeToId']) ? (int) $t['chargeToId'] : null,
+        ]);
+        $n++;
+    }
+    $pdo->commit();
+    return $n;
+}
+
+function finance_recap_sync_expenses(PDO $pdo, string $month, callable $list): int
+{
+    [$from, $to] = finance_recap_month_bounds($month, false);
+    $rows = $list('/expense/entries', "date>=[$from] and date<[$to]", ['id', 'company', 'date', 'amount', 'status', 'billableOption', 'agreement', 'invoice']);
+    $pdo->beginTransaction();
+    $pdo->prepare('DELETE FROM expenses WHERE month = :m')->execute([':m' => $month]);
+    $ins = $pdo->prepare('INSERT OR REPLACE INTO expenses (id, month, entry_date, cw_company_id, status, billable_option, amount, agreement_id, invoice_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+    $n = 0;
+    foreach ($rows as $x) {
+        $company = finance_recap_ref($x, 'company');
+        if ($company === null) {
+            continue;
+        }
+        $ins->execute([(int) $x['id'], $month, substr((string) $x['date'], 0, 10), $company, finance_recap_key($x['status'] ?? ''), finance_recap_key($x['billableOption'] ?? ''), (float) ($x['amount'] ?? 0), finance_recap_ref($x, 'agreement'), finance_recap_ref($x, 'invoice')]);
+        $n++;
+    }
+    $pdo->commit();
+    return $n;
+}
+
+/** The month's invoices and every product line on them. */
+function finance_recap_sync_billing(PDO $pdo, string $month, callable $list): int
+{
+    [$from, $to] = finance_recap_month_bounds($month, false);
+    $invoices = $list('/finance/invoices', "date>=[$from] and date<[$to]", [
+        'id', 'invoiceNumber', 'date', 'company', 'type', 'applyToType', 'status', 'total', 'subtotal', 'salesTax',
+        'serviceTotal', 'expenseTotal', 'productTotal', 'agreementAmount',
+    ]);
+    $ids = array_values(array_unique(array_map(static fn (array $i): int => (int) $i['id'], $invoices)));
+    $products = [];
+    foreach (array_chunk($ids, 50) as $chunk) {
+        foreach ($list('/procurement/products', 'invoice/id in (' . implode(',', $chunk) . ')', ['id', 'quantity', 'price', 'cost', 'extPrice', 'extCost', 'invoice', 'agreement', 'billableOption', 'cancelledFlag']) as $p) {
+            $products[] = $p;
+        }
+    }
+
+    $pdo->beginTransaction();
+    $pdo->prepare('DELETE FROM products WHERE invoice_id IN (SELECT id FROM invoices WHERE month = :m)')->execute([':m' => $month]);
+    $pdo->prepare('DELETE FROM invoices WHERE month = :m')->execute([':m' => $month]);
+    $insInv = $pdo->prepare(
+        'INSERT OR REPLACE INTO invoices (id, month, invoice_number, invoice_date, cw_company_id, type, apply_to_type, status, total, subtotal, sales_tax,
+                service_total, expense_total, product_total, agreement_amount) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    );
+    foreach ($invoices as $i) {
+        $total = (float) ($i['total'] ?? 0);
+        $tax = (float) ($i['salesTax'] ?? 0);
+        $insInv->execute([
+            (int) $i['id'], $month, (string) ($i['invoiceNumber'] ?? ''), substr((string) $i['date'], 0, 10), finance_recap_ref($i, 'company') ?? 0,
+            finance_recap_key($i['type'] ?? ''), finance_recap_key($i['applyToType'] ?? ''), (string) ($i['status']['name'] ?? ''),
+            $total, isset($i['subtotal']) ? (float) $i['subtotal'] : $total - $tax, $tax,
+            (float) ($i['serviceTotal'] ?? 0), (float) ($i['expenseTotal'] ?? 0), (float) ($i['productTotal'] ?? 0), (float) ($i['agreementAmount'] ?? 0),
+        ]);
+    }
+    $insProd = $pdo->prepare('INSERT OR REPLACE INTO products (id, invoice_id, agreement_id, price, cost, billable_option) VALUES (?, ?, ?, ?, ?, ?)');
+    foreach ($products as $p) {
+        $invoiceId = finance_recap_ref($p, 'invoice');
+        if ($invoiceId === null || !empty($p['cancelledFlag'])) {
+            continue;
+        }
+        $qty = (float) ($p['quantity'] ?? 1);
+        $insProd->execute([
+            (int) $p['id'], $invoiceId, finance_recap_ref($p, 'agreement'),
+            isset($p['extPrice']) ? (float) $p['extPrice'] : $qty * (float) ($p['price'] ?? 0),
+            isset($p['extCost']) ? (float) $p['extCost'] : $qty * (float) ($p['cost'] ?? 0),
+            finance_recap_key($p['billableOption'] ?? ''),
+        ]);
+    }
+    $pdo->commit();
+    return count($invoices);
+}
+
+/* ------------------------------------------------------------------ the Recap */
+
+/** Which one Recap row a time entry's hours belong to. */
+function finance_recap_hours_row(string $status, string $billableOption): string
+{
+    if (in_array($billableOption, ['donotbill', 'nocharge'], true)) {
+        return 'non_billable_hours';
+    }
+    return match ($status) {
+        'billed' => 'billed_hours',
+        'billedagreement' => 'agreement_hours',
+        'writtenoff' => 'written_off_hours',
+        'readytobill', 'approvedbytiertwo' => 'wip_hours',
+        default => 'unapproved_hours',
+    };
+}
+
+/** One customer's Recap: ['periods' => [key => label], 'billing' => [key => rows], 'agreements' => [key => rows], ...]. */
+function finance_recap_build(PDO $pdo, int $cwCompanyId, ?string $today = null): array
+{
+    $today ??= finance_recap_today();
+    $periods = finance_recap_periods($today);
+    $months = finance_recap_months($today);
+    $blank = array_fill_keys(['invoices', 'credit_memos', 'billed_hours', 'agreement_hours', 'wip_hours', 'unapproved_hours', 'non_billable_hours', 'written_off_hours',
+        'billed_expenses', 'billed_products', 'employee_cost', 'expense_cost', 'product_cost', 'agr_revenue', 'agr_cost', 'missing_cost_entries', 'missing_cost_hours'], 0.0);
+    $byMonth = array_fill_keys($months, $blank);
+    $add = static function (string $month, string $row, float $v) use (&$byMonth): void {
+        if (isset($byMonth[$month])) {
+            $byMonth[$month][$row] += $v;
+        }
+    };
+
+    $q = $pdo->prepare('SELECT t.*, i.month AS invoice_month FROM time_entries t LEFT JOIN invoices i ON i.id = t.invoice_id WHERE t.cw_company_id = :c');
+    $q->execute([':c' => $cwCompanyId]);
+    foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $t) {
+        $row = finance_recap_hours_row($t['status'], $t['billable_option']);
+        if ($row === 'billed_hours') {
+            $add($t['invoice_month'] ?? $t['month'], $row, (float) $t['invoice_hours']);
+        } else {
+            $add($t['month'], $row, (float) $t['wip_hours']);
+        }
+        if ($t['hourly_cost'] === null) {
+            if ((float) $t['actual_hours'] > 0) {
+                $add($t['month'], 'missing_cost_entries', 1);
+                $add($t['month'], 'missing_cost_hours', (float) $t['actual_hours']);
+            }
+            continue;
+        }
+        $cost = (float) $t['actual_hours'] * (float) $t['hourly_cost'];
+        $add($t['month'], 'employee_cost', $cost);
+        if ($t['agreement_id'] !== null) {
+            $add($t['month'], 'agr_cost', $cost);
+        }
+    }
+
+    $q = $pdo->prepare('SELECT * FROM invoices WHERE cw_company_id = :c');
+    $q->execute([':c' => $cwCompanyId]);
+    foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $i) {
+        $add($i['month'], $i['type'] === 'creditmemo' ? 'credit_memos' : 'invoices', (float) $i['total']);
+        $add($i['month'], 'billed_products', (float) $i['product_total']);
+        $add($i['month'], 'billed_expenses', (float) $i['expense_total']);
+        if ($i['type'] === 'agreement' || $i['apply_to_type'] === 'agreement') {
+            $add($i['month'], 'agr_revenue', (float) $i['total']);
+        }
+    }
+
+    $q = $pdo->prepare('SELECT p.cost, p.agreement_id, i.month FROM products p JOIN invoices i ON i.id = p.invoice_id WHERE i.cw_company_id = :c');
+    $q->execute([':c' => $cwCompanyId]);
+    foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $p) {
+        $add($p['month'], 'product_cost', (float) $p['cost']);
+        if ($p['agreement_id'] !== null) {
+            $add($p['month'], 'agr_cost', (float) $p['cost']);
+        }
+    }
+
+    $q = $pdo->prepare('SELECT x.*, i.month AS invoice_month FROM expenses x LEFT JOIN invoices i ON i.id = x.invoice_id WHERE x.cw_company_id = :c');
+    $q->execute([':c' => $cwCompanyId]);
+    foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $x) {
+        if ($x['invoice_id'] !== null) {
+            $add($x['invoice_month'] ?? $x['month'], 'expense_cost', (float) $x['amount']);
+        }
+        if ($x['agreement_id'] !== null) {
+            $add($x['month'], 'agr_cost', (float) $x['amount']);
+        }
+    }
+
+    $out = ['periods' => [], 'billing' => [], 'agreements' => [], 'missing_cost' => []];
+    foreach ($periods as $key => [$label, $first, $last]) {
+        $s = $blank;
+        foreach ($byMonth as $m => $vals) {
+            if ($m >= $first && $m <= $last) {
+                foreach ($vals as $k => $v) {
+                    $s[$k] += $v;
+                }
+            }
+        }
+        $revenue = $s['invoices'] + $s['credit_memos'];
+        $totalCost = $s['employee_cost'] + $s['expense_cost'] + $s['product_cost'];
+        $hours = ['billed_hours', 'agreement_hours', 'wip_hours', 'unapproved_hours', 'non_billable_hours', 'written_off_hours'];
+        $out['periods'][$key] = $label;
+        $out['billing'][$key] = array_map(static fn (float $v): float => round($v, 2) + 0.0, [
+            'invoices' => $s['invoices'], 'credit_memos' => $s['credit_memos'], 'total' => $revenue,
+        ] + array_intersect_key($s, array_flip($hours)) + [
+            'total_hours' => array_sum(array_intersect_key($s, array_flip($hours))),
+            'billed_expenses' => $s['billed_expenses'], 'billed_products' => $s['billed_products'],
+            'revenue' => $revenue, 'employee_cost' => $s['employee_cost'], 'expense_cost' => $s['expense_cost'], 'product_cost' => $s['product_cost'],
+            'total_cost' => $totalCost, 'gross_profit' => $revenue - $totalCost,
+        ]) + ['margin' => finance_recap_margin($revenue, $totalCost)];
+        $out['agreements'][$key] = [
+            'revenue' => round($s['agr_revenue'], 2), 'cost' => round($s['agr_cost'], 2),
+            'gross_profit' => round($s['agr_revenue'] - $s['agr_cost'], 2) + 0.0, 'margin' => finance_recap_margin($s['agr_revenue'], $s['agr_cost']),
+        ];
+        $out['missing_cost'][$key] = ['entries' => (int) $s['missing_cost_entries'], 'hours' => round($s['missing_cost_hours'], 2)];
+    }
+    return $out;
+}
+
+/** (Revenue - Cost) / Revenue as a percentage; null when there is no revenue to divide by. */
+function finance_recap_margin(float $revenue, float $cost): ?float
+{
+    return abs($revenue) < 0.005 ? null : round(($revenue - $cost) / $revenue * 100, 2);
+}
+
+/**
+ * For matching our rows to the live Recap: the same records summed every way a row could plausibly be
+ * defined, so a mismatch shows which definition ConnectWise uses.
+ */
+function finance_recap_diagnose(PDO $pdo, int $cwCompanyId, ?string $today = null): array
+{
+    $out = [];
+    foreach (finance_recap_periods($today ?? finance_recap_today()) as $key => [$label, $first, $last]) {
+        $run = static function (string $sql) use ($pdo, $cwCompanyId, $first, $last): array {
+            $q = $pdo->prepare($sql);
+            $q->execute([':c' => $cwCompanyId, ':f' => $first, ':l' => $last]);
+            return $q->fetchAll(PDO::FETCH_ASSOC);
+        };
+        $timeCols = "t.status, t.billable_option, t.agreement_id IS NOT NULL AS on_agreement, t.invoice_id IS NOT NULL AS on_invoice, COUNT(*) AS n,
+            ROUND(SUM(t.actual_hours), 2) AS actual, ROUND(SUM(t.wip_hours), 2) AS wip, ROUND(SUM(t.invoice_hours), 2) AS invoiced, ROUND(SUM(t.agreement_hours), 2) AS agreement,
+            ROUND(SUM(t.actual_hours * t.hourly_cost), 2) AS cost_actual, ROUND(SUM(t.wip_hours * t.hourly_cost), 2) AS cost_wip, SUM(t.hourly_cost IS NULL) AS no_cost";
+        $out[$key] = [
+            'label' => $label,
+            'time_by_work_date' => $run("SELECT $timeCols FROM time_entries t WHERE t.cw_company_id = :c AND t.month BETWEEN :f AND :l GROUP BY 1, 2, 3, 4"),
+            'time_by_invoice_date' => $run("SELECT $timeCols FROM time_entries t JOIN invoices i ON i.id = t.invoice_id WHERE t.cw_company_id = :c AND i.month BETWEEN :f AND :l GROUP BY 1, 2, 3, 4"),
+            'invoices' => $run('SELECT type, apply_to_type, status, COUNT(*) AS n, ROUND(SUM(total), 2) AS total, ROUND(SUM(subtotal), 2) AS subtotal, ROUND(SUM(sales_tax), 2) AS tax, ROUND(SUM(service_total), 2) AS service,
+                ROUND(SUM(expense_total), 2) AS expense, ROUND(SUM(product_total), 2) AS product, ROUND(SUM(agreement_amount), 2) AS agreement_amount FROM invoices WHERE cw_company_id = :c AND month BETWEEN :f AND :l GROUP BY 1, 2, 3'),
+            'products' => $run('SELECT i.apply_to_type, p.agreement_id IS NOT NULL AS on_agreement, p.billable_option, COUNT(*) AS n, ROUND(SUM(p.price), 2) AS price, ROUND(SUM(p.cost), 2) AS cost
+                FROM products p JOIN invoices i ON i.id = p.invoice_id WHERE i.cw_company_id = :c AND i.month BETWEEN :f AND :l GROUP BY 1, 2, 3'),
+            'expenses_by_date' => $run('SELECT status, billable_option, agreement_id IS NOT NULL AS on_agreement, invoice_id IS NOT NULL AS on_invoice, COUNT(*) AS n, ROUND(SUM(amount), 2) AS amount FROM expenses WHERE cw_company_id = :c AND month BETWEEN :f AND :l GROUP BY 1, 2, 3, 4'),
+        ];
+    }
+    return $out;
+}

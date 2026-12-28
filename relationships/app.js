@@ -387,6 +387,9 @@
     // outside Edit View -- editing still shows the original two-column
     // drag layout untouched.
     customerPaneView: null,
+    financeRecap: null, // api/finance-recap.php?action=get for the open customer
+    financeRecapError: null,
+    financeRecapSync: null, // { pending, total } while a sync runs from the card
     accountContactsLoading: false,
     accountContacts: null,
     accountContactTypes: [],
@@ -728,6 +731,10 @@
         return;
       }
       state.user = r.data.user;
+      if (state.user.can_view_finance_recap) { // Client Finance people only -- the card shows cost and margin
+        LAYOUT_CARD_NAMES.recap = 'Billing Recap';
+        LAYOUT_DEFAULT.left.push('recap');
+      }
       render();
       loadLayout();
       loadOverview();
@@ -2518,6 +2525,7 @@
         loadAutomate(id);
         resetSherwebCustomerState();
         loadSherwebCustomer(id);
+        loadFinanceRecap(id);
         resetActiveServicesState();
         if (state.pendingFocus) {
           var pf = state.pendingFocus;
@@ -7906,6 +7914,7 @@
     if (id === 'computers') return automatePanelHtml(detail.customer);
     if (id === 'activeservices') return activeServicesPanelHtml(detail.customer);
     if (id === 'billing') return monthlyBillingPanelHtml(detail);
+    if (id === 'recap') return financeRecapPanelHtml();
     if (id === 'activecontacts') return accountContactsDrilldownHtml(detail);
     return '';
   }
@@ -8368,6 +8377,108 @@
     });
     h += '</div>';
     return h + '</div>';
+  }
+
+  // ---- Billing Recap card (api/finance-recap.php) -------------------------
+  // Added 2026-12-28 per Michael: ConnectWise's Company Finance > Recap on the customer's page, same
+  // rows and columns. Client Finance people only (see boot()).
+
+  function loadFinanceRecap(customerId) {
+    if (!state.user || !state.user.can_view_finance_recap) return;
+    var requestFor = Number(customerId);
+    var fresh = function () { return state.selectedCustomer && Number(state.selectedCustomer.customer.id) === requestFor; };
+    state.financeRecap = null;
+    state.financeRecapError = null;
+    apiGet('api/finance-recap.php?action=get&customer_id=' + encodeURIComponent(customerId)).then(function (r) {
+      if (!fresh()) return;
+      if (r.data && r.data.ok) state.financeRecap = r.data;
+      else state.financeRecapError = (r.data && r.data.error) || 'Could not load the Billing Recap.';
+      render();
+    }).catch(function () {
+      if (!fresh()) return;
+      state.financeRecapError = 'Could not load the Billing Recap — check your connection and try again.';
+      render();
+    });
+  }
+
+  // Runs the queued months one request at a time (same reason as Sync Now: the host's time limit).
+  function syncFinanceRecap() {
+    if (state.financeRecapSync) return;
+    state.financeRecapSync = { pending: 0, total: 0 };
+    state.financeRecapError = null;
+    render();
+    function finish(error) {
+      state.financeRecapSync = null;
+      if (state.selectedCustomer) loadFinanceRecap(state.selectedCustomer.customer.id);
+      state.financeRecapError = error || null;
+      render();
+    }
+    function step() {
+      apiPost('api/finance-recap.php?action=step', {}).then(function (r) {
+        if (!r.data || !r.data.ok) { finish((r.data && r.data.error) || 'The sync stopped.'); return; }
+        state.financeRecapSync = { pending: r.data.pending, total: r.data.total };
+        if (r.data.done) { finish(); return; }
+        render();
+        step();
+      }).catch(function () { finish('The sync was interrupted. Press Sync to carry on where it stopped.'); });
+    }
+    apiPost('api/finance-recap.php?action=start', {}).then(function (r) {
+      if (!r.data || !r.data.ok) { finish((r.data && r.data.error) || 'Could not start the sync.'); return; }
+      if (r.data.queued === 0) { finish(); return; }
+      step();
+    }).catch(function () { finish('Could not start the sync — check your connection.'); });
+  }
+
+  var FINANCE_RECAP_ROWS = [
+    ['Invoices', 'invoices', 'money'], ['Credit Memos', 'credit_memos', 'money'], ['Total', 'total', 'money', 'sum'],
+    ['Billed Hours', 'billed_hours', 'hours', 'gap'], ['Non-Billed Agreement Hours', 'agreement_hours', 'hours'], ['WIP Hours', 'wip_hours', 'hours'],
+    ['Unapproved Hours', 'unapproved_hours', 'hours'], ['Non-Billable Hours', 'non_billable_hours', 'hours'], ['Written-off Hours', 'written_off_hours', 'hours'], ['Total Hours', 'total_hours', 'hours', 'sum'],
+    ['Billed Expenses', 'billed_expenses', 'money', 'gap'], ['Billed Products', 'billed_products', 'money'],
+    ['Revenue', 'revenue', 'money', 'gap'], ['Employee Cost', 'employee_cost', 'money'], ['Expense Cost', 'expense_cost', 'money'], ['Product Cost', 'product_cost', 'money'], ['Total Cost', 'total_cost', 'money'],
+    ['Gross Profit', 'gross_profit', 'money', 'sum'], ['%', 'margin', 'percent', 'sum']
+  ];
+  var FINANCE_RECAP_AGREEMENT_ROWS = [['Revenue', 'revenue', 'money'], ['Cost', 'cost', 'money'], ['Gross Profit', 'gross_profit', 'money', 'sum'], ['%', 'margin', 'percent', 'sum']];
+
+  function financeRecapValue(v, kind) {
+    if (v == null) return '—';
+    var s = Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return (v < 0 ? '-' : '') + (kind === 'money' ? '$' : '') + s + (kind === 'percent' ? '%' : '');
+  }
+
+  function financeRecapTableHtml(title, rows, periods, data) {
+    var keys = Object.keys(periods);
+    return '<div class="recap-scroll"><table class="recap-table"><thead><tr><th scope="col">' + title + '</th>' +
+      keys.map(function (k) { return '<th scope="col">' + escapeHtml(periods[k]) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+      rows.map(function (row) {
+        return '<tr class="' + (row[3] ? 'recap-' + row[3] : '') + '"><th scope="row">' + row[0] + '</th>' + keys.map(function (k) {
+          var v = data[k][row[1]];
+          return '<td' + (v < 0 && row[1] !== 'credit_memos' ? ' class="recap-loss"' : '') + '>' + financeRecapValue(v, row[2]) + '</td>';
+        }).join('') + '</tr>';
+      }).join('') + '</tbody></table></div>';
+  }
+
+  function financeRecapPanelHtml() {
+    var d = state.financeRecap;
+    var sync = state.financeRecapSync;
+    if (d && !d.available) return ''; // not a ConnectWise company
+    var h = '<div class="risk-scans-panel recap-panel"><div class="risk-scans-panel-header"><div class="view-title">Billing Recap</div>' +
+      '<button type="button" class="solution-btn" data-action="recap-sync"' + (sync ? ' disabled' : '') + '>' +
+        (sync ? 'Syncing… ' + (sync.total ? (sync.total - sync.pending) + ' of ' + sync.total : '') : 'Sync') + '</button></div>';
+    if (state.financeRecapError) h += '<div class="error-banner">' + escapeHtml(state.financeRecapError) + '</div>';
+    if (!d) return h + (state.financeRecapError ? '' : '<div class="loading">Loading…</div>') + '</div>';
+    if (!d.sync.last_synced_at) {
+      return h + '<div class="roster-empty">' + (sync ? 'The first sync covers about two years for every customer. Keep this page open.' : 'Not synced yet. Press Sync to pull about two years of time, invoices and products from ConnectWise, or wait for tonight’s sync.') + '</div></div>';
+    }
+    var notes = [];
+    if (!d.matched) notes.push('These numbers haven’t been checked against ConnectWise’s own Recap yet. Use ConnectWise for decisions until this note is gone.');
+    if (d.sync.never_synced) notes.push('Some months haven’t synced yet, so totals are incomplete.');
+    if (d.sync.failed) notes.push(d.sync.failed + ' part(s) of the last sync failed and may be out of date (' + escapeHtml(d.sync.last_error || '') + ').');
+    var missing = Math.max.apply(null, Object.keys(d.recap.missing_cost).map(function (k) { return d.recap.missing_cost[k].hours; }));
+    if (missing > 0) notes.push('Up to ' + financeRecapValue(missing, 'hours') + ' hours have no employee cost from ConnectWise, so cost is understated and profit overstated.');
+    if (notes.length) h += '<div class="recap-note">' + notes.join('<br>') + '</div>';
+    h += financeRecapTableHtml('Billing', FINANCE_RECAP_ROWS, d.recap.periods, d.recap.billing);
+    h += financeRecapTableHtml('Agreements', FINANCE_RECAP_AGREEMENT_ROWS, d.recap.periods, d.recap.agreements);
+    return h + '<div class="activity-card-sub">Last synced ' + escapeHtml(fmtTimestamp(d.sync.last_synced_at)) + '. Refreshes nightly.</div></div>';
   }
 
   function loadAutomate(customerId) {
@@ -11405,6 +11516,8 @@
       nudgeLayoutCard(el.getAttribute('data-card'), parseInt(el.getAttribute('data-dir'), 10));
     } else if (action === 'layout-side') {
       moveLayoutCard(el.getAttribute('data-card'), el.getAttribute('data-col'), null);
+    } else if (action === 'recap-sync') {
+      syncFinanceRecap();
     } else if (action === 'automate-toggle') {
       state.automateOpen = !state.automateOpen;
       render();

@@ -4236,3 +4236,15 @@ table.top-clients-table tr:first-child td { font-weight: 600; }
 .briefing-error-line { flex-basis: 100%; font-size: 11.5px; color: #B23A45; }
 .briefing-resend { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: #3A4357; margin: 2px 0 4px; }
 .briefing-preview { text-decoration: none; display: inline-flex; align-items: center; }
+
+/* Billing Recap card -- added 2026-12-28 */
+.recap-scroll { overflow-x: auto; margin-top: 14px; }
+.recap-table { width: 100%; min-width: 640px; table-layout: fixed; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.recap-table th, .recap-table td { padding: 6px 8px; text-align: right; white-space: nowrap; border-bottom: 1px solid #EDF0F5; }
+.recap-table th:first-child { text-align: left; font-weight: 500; }
+.recap-table thead th { font-size: 11.5px; font-weight: 700; color: #2F5BB8; border-bottom-color: #D6DCE7; }
+.recap-table thead th:first-child { font-weight: 700; width: 30%; }
+.recap-table .recap-sum th, .recap-table .recap-sum td { font-weight: 700; }
+.recap-table .recap-gap th, .recap-table .recap-gap td { padding-top: 18px; }
+.recap-table .recap-loss { color: #A7242F; font-weight: 700; }
+.recap-note { margin-top: 12px; padding: 10px 12px; font-size: 12px; line-height: 1.5; color: #7D5E0F; background: oklch(0.78 0.15 85 / 0.16); border-radius: 10px; }
