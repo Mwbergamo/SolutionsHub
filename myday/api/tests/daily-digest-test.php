@@ -86,6 +86,13 @@ $pdo->exec("INSERT INTO sherweb_subscriptions (id, sherweb_customer_id, product_
 // Northgate already has a meeting logged inside the window
 $pdo->exec("INSERT INTO customer_meetings (customer_id, subject, meeting_date, logged_by_name, created_at) VALUES (1, 'Renewal chat', '2027-01-02', 'Jake Bradshaw', '2026-12-15 10:00:00')");
 
+// Territories: Chester manages Northgate's and Crescent's, someone off the roster manages Summit Ridge's
+$pdo->exec('DELETE FROM crc_territory_reps');
+$pdo->exec("INSERT INTO crc_territory_reps (email, territory_name) VALUES ('csienko@codebluetechnology.com', 'Chester Accounts'), ('apatel@codebluetechnology.com', 'Anita Accounts')");
+$pdo->exec("INSERT INTO cw_members (cw_member_id, identifier, name, email, synced_at) VALUES (10, 'APatel', 'Anita Patel', 'APatel@codebluetechnology.com', '2026-12-17')");
+$pdo->exec("UPDATE customers SET territory_name = 'Chester Accounts' WHERE id IN (1, 2)");
+$pdo->exec("UPDATE customers SET territory_name = 'Anita Accounts' WHERE id = 7");
+
 $data = daily_digest_build($pdo, $today);
 $jake = $data['people']['Jake Bradshaw'];
 $claire = $data['people']['Claire Hayden'];
@@ -129,22 +136,35 @@ check('M365 card details', [$summit['product'], $summit['seats'], $summit['cance
 check('meeting already logged clears "no meeting booked"', $jake['upcoming'][1]['needs_meeting'], false);
 check('shared coordinator: Claire sees Summit Ridge too', array_column($claire['upcoming'], 'customer_name'), ['Summit Ridge CPA']);
 
+// Open to-dos by account (2026-12-28): CRC + territory manager + assignee, nothing already listed above
+$desc = static fn (string $n): array => array_column($data['people'][$n]['account_todos'], 'description');
+check('Jake (CRC): the rest of his accounts, dated first, incl. one assigned to someone else', $desc('Jake Bradshaw'),
+    ['Call back about printer', 'Due today', 'Review tickets', 'No date', 'Later']);
+check('Chester (territory manager): everything open on his accounts, general and meeting', $desc('Chester Sienko'),
+    ['Send revised firewall quote', 'Finish call questionnaire', 'Call back about printer', 'Due today', 'Review tickets', 'No date', 'Later']);
+check('done, removed and cancelled-meeting to-dos left out', array_intersect(['Done already', 'Removed', 'Completed', 'On a cancelled meeting'], $desc('Chester Sienko')), []);
+check('roles', [$data['people']['Jake Bradshaw']['account_todos'][0]['roles'], $data['people']['Chester Sienko']['account_todos'][0]['roles']], [['CRC'], ['territory manager']]);
+check('territory manager off the roster: named from ConnectWise, team version only', [$desc('Anita Patel'), $data['people']['Anita Patel']['is_recipient']], [['Pull ticket trends', 'Bring M365 options'], false]);
+check('nothing for someone with no accounts or to-dos', $desc('Moe Okeilli'), []);
+check('team list: each open to-do once, past-due ones excluded', array_column($data['open_todos'], 'description'),
+    ['Due today', 'Review tickets', 'No date', 'Later', 'Pull ticket trends', 'Bring M365 options']);
+
 // Counts / headline
 $c = daily_digest_counts($jake);
 check('Jake counts', [$c['past_due'], $c['pf_overdue'], $c['meetings'], $c['checkins_due'], $c['m365'], $c['today'], $c['coming']], [2, 2, 2, 1, 2, 4, 5]);
-check('headline', daily_digest_headline_rep($jake), 'Jake, you have 4 things to clear today and 5 coming up.');
+check('headline', daily_digest_headline_rep($jake), 'Jake, you have 4 things to clear today, 5 coming up and 5 other open to-dos to keep an eye on.');
 check('empty headline', daily_digest_headline_rep($data['people']['Moe Okeilli']), 'Moe, you\'re all clear today. Nothing past due or coming up.');
 
 // Rendering
 $rep = daily_digest_email_for($data, 'Jake Bradshaw');
 check('rep subject', $rep['subject'], 'Daily Digest: 4 items to clear today · Thu, Dec 17');
-foreach (['DO TODAY', 'PREP FOR', 'NEXT 30 DAYS', 'Send revised firewall quote', '6 days late', 'Crescent Insurance', '135 days',
+foreach (['DO TODAY', 'PREP FOR', 'OPEN TO-DOS', 're the CRC', 'General to-do', 'Meeting: Too far out', '1 day late', 'NEXT 30 DAYS', 'Send revised firewall quote', '6 days late', 'Crescent Insurance', '135 days',
           'Pull ticket trends', '(Claire Hayden)', 'no meeting booked', 'cancelling', 'Window Edge'] as $needle) {
     check("rep html has \"$needle\"", str_contains($rep['html'], htmlspecialchars($needle, ENT_QUOTES, 'UTF-8')), true);
 }
 check('past-due item keeps its source and id', [$jake['past_due'][0]['source'], $jake['past_due'][1]['source']], ['general', 'meeting']);
 check('Add to Outlook link per past-due to-do', str_contains($rep['html'], 'view=rep-todos&amp;add_to_outlook=general%3A' . $jake['past_due'][0]['id']), true);
-check('Add to Outlook link per meeting to-do', substr_count($rep['html'], 'add_to_outlook=meeting%3A'), 4); // questionnaire past-due row + its meeting line + 2 QBR tasks
+check('Add to Outlook link per meeting to-do', substr_count($rep['html'], 'add_to_outlook=meeting%3A'), 5); // questionnaire past-due row + its meeting line + 2 QBR tasks + his own open to-do ('Later')
 check('rep html has no team scoreboard', str_contains($rep['html'], 'Team scoreboard'), false);
 check('Tomorrow label uses the meeting date', str_contains($rep['html'], 'Tomorrow · Fri, Dec 18'), true);
 
@@ -153,7 +173,7 @@ check('empty rep still renders with empty states', [str_contains($empty['html'],
 
 $team = daily_digest_email_for($data, 'Michael Bergamo');
 check('team subject', $team['subject'], 'Team Digest: 7 items to clear today · Thu, Dec 17');
-foreach (['Team scoreboard', 'Pat Outside', '(not emailed)', DAILY_DIGEST_NO_COORDINATOR, 'Your own items', 'Claire Hayden, Jake Bradshaw'] as $needle) {
+foreach (['Team scoreboard', 'OPEN TO-DOS', 'Other open to-dos', 'Pat Outside', '(not emailed)', DAILY_DIGEST_NO_COORDINATOR, 'Your own items', 'Claire Hayden, Jake Bradshaw'] as $needle) {
     check("team html has \"$needle\"", str_contains($team['html'], htmlspecialchars($needle, ENT_QUOTES, 'UTF-8')), true);
 }
 check('team lists carry no Add to Outlook links (Michael has none of his own)', str_contains($team['html'], 'add_to_outlook='), false);

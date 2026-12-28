@@ -36,6 +36,8 @@
   var root = document.getElementById('app-root');
   var dialog = null;
   var searchSeq = 0;
+  var rosterSeq = 0; // same idea, for loadRoster()
+  var ROSTER_TIMEOUT_MS = 20000;
 
   var state = {
     // 'loading' | 'signin' | 'resolving-customer' | 'pick-customer' | 'menu' | 'upload' | 'create-meeting' | 'create-todo' | 'outgrow' | 'done'
@@ -47,6 +49,7 @@
     userName: null,
 
     roster: [],
+    rosterStatus: 'idle', // 'idle' | 'loading' | 'ready' | 'error' -- see loadRoster()
 
     email: null, // { subject, senderName, senderEmail, receivedAt, attachments: [...] }
     bodyText: null, // lazily loaded via Office.js, cached once fetched
@@ -245,6 +248,10 @@
   function signOut() {
     state.token = null;
     state.userName = null;
+    rosterSeq++; // drop any names still loading for the old sign-in
+    state.roster = [];
+    state.rosterStatus = 'idle';
+    state.todoAssignedTo = '';
     state.stage = 'signin';
     try {
       localStorage.removeItem(LS_TOKEN);
@@ -291,12 +298,7 @@
     state.stage = 'resolving-customer';
     render();
 
-    apiGet('roster').then(function (r) {
-      state.roster = (r.data && r.data.ok) ? r.data.roster : [];
-      if (state.roster.indexOf(state.userName) !== -1) {
-        state.todoAssignedTo = state.userName;
-      }
-    }).catch(function () { /* non-fatal -- the picker just starts blank */ });
+    loadRoster();
 
     var senderEmail = state.email.senderEmail;
     if (!senderEmail) {
@@ -317,6 +319,59 @@
       state.stage = 'pick-customer';
       render();
     });
+  }
+
+  // The "Assigned to" names. Fixed 2026-12-28: this used to load once at sign-in, never redraw the
+  // to-do form when the names arrived, and ignore any failure -- so opening the form first (or a slow
+  // or failed load) left the dropdown empty. Now only the dropdown is redrawn, so nothing typed in
+  // the form is lost, and a failed load says so and offers Try again.
+  function loadRoster() {
+    if (state.rosterStatus === 'loading') return;
+    var seq = ++rosterSeq;
+    state.rosterStatus = 'loading';
+    refreshAssigneeField();
+    function finish(names) {
+      if (seq !== rosterSeq) return; // timed out, or signed out, in the meantime
+      rosterSeq++;
+      clearTimeout(timer);
+      state.roster = names || [];
+      state.rosterStatus = state.roster.length ? 'ready' : 'error';
+      if (!state.todoAssignedTo && state.roster.indexOf(state.userName) !== -1) {
+        state.todoAssignedTo = state.userName;
+      }
+      refreshAssigneeField();
+    }
+    var timer = setTimeout(function () { finish(null); }, ROSTER_TIMEOUT_MS);
+    apiGet('roster').then(function (r) {
+      finish(r.data && r.data.ok ? r.data.roster : null);
+    }).catch(function () { finish(null); });
+  }
+
+  function assigneeFieldHtml() {
+    if (state.rosterStatus === 'error') {
+      return '<select id="todo-assigned-to" disabled><option value="">Names unavailable</option></select>' +
+        '<div class="hint">Couldn\'t load the list of names. <button class="link-btn" id="roster-retry" type="button">Try again</button></div>';
+    }
+    if (state.rosterStatus !== 'ready') {
+      return '<select id="todo-assigned-to" disabled><option value="">Loading names…</option></select>';
+    }
+    return '<select id="todo-assigned-to"><option value="">Choose…</option>' + state.roster.map(function (name) {
+      return '<option value="' + esc(name) + '"' + (name === state.todoAssignedTo ? ' selected' : '') + '>' + esc(name) + '</option>';
+    }).join('') + '</select>';
+  }
+
+  function bindAssigneeField() {
+    var select = document.getElementById('todo-assigned-to');
+    if (select) select.addEventListener('change', function () { state.todoAssignedTo = select.value; });
+    var retry = document.getElementById('roster-retry');
+    if (retry) retry.addEventListener('click', loadRoster);
+  }
+
+  function refreshAssigneeField() {
+    var field = document.getElementById('todo-assignee-field');
+    if (!field) return; // the to-do form isn't open; it picks the names up when it is
+    field.innerHTML = assigneeFieldHtml();
+    bindAssigneeField();
   }
 
   // Searches run only when the rep presses Enter (or clicks Search) --
@@ -760,9 +815,6 @@
   }
 
   function createTodoHtml() {
-    var rosterOptions = '<option value="">Choose…</option>' + state.roster.map(function (name) {
-      return '<option value="' + esc(name) + '"' + (name === state.todoAssignedTo ? ' selected' : '') + '>' + esc(name) + '</option>';
-    }).join('');
     return (
       '<div class="card">' +
         '<h2 class="card-title">Create a to-do?</h2>' +
@@ -770,7 +822,7 @@
         '<textarea id="todo-description" placeholder="Follow up on this email…">' + esc(state.todoDescription) + '</textarea>' +
         '<div class="hint">Leave blank to auto-fill from the email\'s subject and sender.</div>' +
         '<label class="field-label">Assigned to</label>' +
-        '<select id="todo-assigned-to">' + rosterOptions + '</select>' +
+        '<div id="todo-assignee-field">' + assigneeFieldHtml() + '</div>' +
         '<label class="field-label">Due date (optional)</label>' +
         '<input type="date" id="todo-due-date" value="' + esc(state.todoDueDate) + '">' +
         '<div class="hint">This email is filed as a Document and attached to this to-do.</div>' +
@@ -1125,12 +1177,24 @@
     });
   }
 
+  function gotoCreateTodo() {
+    state.todoDescription = '';
+    state.todoDueDate = '';
+    state.todoAssignedTo = state.roster.indexOf(state.userName) !== -1 ? state.userName : '';
+    state.stage = 'create-todo';
+    render();
+    if (state.rosterStatus !== 'ready') loadRoster();
+  }
+
   function submitCreateTodo() {
     var description = (document.getElementById('todo-description') || {}).value || '';
     var assignedTo = (document.getElementById('todo-assigned-to') || {}).value || '';
     var dueDate = (document.getElementById('todo-due-date') || {}).value || '';
+    // Every render() rebuilds the form from state, so keep what was typed.
+    state.todoDescription = description;
+    state.todoDueDate = dueDate;
     if (!assignedTo) {
-      state.error = 'Please choose who this is assigned to.';
+      state.error = state.rosterStatus === 'ready' ? 'Please choose who this is assigned to.' : 'The list of names hasn\'t loaded yet.';
       render();
       return;
     }
@@ -1169,6 +1233,7 @@
   // ---- Events -------------------------------------------------------
 
   function bindEvents() {
+    bindAssigneeField();
     // Typing only remembers the text (no render, no request); Enter or
     // the Search button runs the search.
     var searchInput = document.getElementById('customer-search-input');
@@ -1246,7 +1311,7 @@
         else if (action === 'up-submit') { upSubmit(); }
         else if (action === 'up-again') { upAgain(); }
         else if (action === 'goto-create-meeting') { state.meetingDate = todayYmd(); state.meetingTime = ''; state.meetingNotes = ''; state.stage = 'create-meeting'; render(); }
-        else if (action === 'goto-create-todo') { state.todoDescription = ''; state.todoDueDate = ''; state.stage = 'create-todo'; render(); }
+        else if (action === 'goto-create-todo') { gotoCreateTodo(); }
         else if (action === 'insert-email-text') {
           ensureBodyTextLoaded(function (bodyText) {
             var ta = document.getElementById('meeting-notes');

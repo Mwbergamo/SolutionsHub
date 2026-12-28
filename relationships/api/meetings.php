@@ -64,7 +64,8 @@
  *
  * POST /relationships/api/meetings.php?action=add_task
  *   { meeting_id, description, assigned_to_name, due_date: "YYYY-MM-DD"|null }
- *   assigned_to_name must exactly match one of relationships_todo_roster().
+ *   assigned_to_name must exactly match one of relationships_todo_assignees()
+ *   (the fixed roster plus every active ConnectWise member).
  *   due_date is OPTIONAL (added 2026-09-16, per Michael -- AskUserQuestion
  *   confirmed a to-do doesn't require one; a blank due_date just never
  *   shows on the new per-coordinator calendar).
@@ -132,7 +133,7 @@
  *   Added 2026-09-16 per Michael: "coordinators [click] on their names in
  *   the global view... take them to a view of a list of their to-do's...
  *   scheduled to-dos [show] on a calendar." assigned_to_name must exactly
- *   match one of relationships_todo_roster(). -> { ok: true, roster: [...],
+ *   match one of relationships_todo_assignees(). -> { ok: true, roster: [...],
  *     rep_name: "...",
  *     open_tasks: [ { id, description, assigned_to_name, customer_id,
  *                customer_name, meeting_id, meeting_subject, created_at,
@@ -316,7 +317,9 @@ if ($action === 'list') {
         $meetingRows
     );
 
-    relationships_respond(200, ['ok' => true, 'roster' => relationships_todo_roster(), 'meetings' => $meetings]);
+    // assignees (2026-12-28, per Michael): to-dos can go to anyone with a ConnectWise login. 'roster'
+    // stays the fixed names, which the risk-scan assign dropdown still uses.
+    relationships_respond(200, ['ok' => true, 'roster' => relationships_todo_roster(), 'assignees' => relationships_todo_assignees($pdo), 'meetings' => $meetings]);
 }
 
 // ---------------------------------------------------------------- todo_summary / todo_list
@@ -415,7 +418,7 @@ if ($action === 'todo_list') {
     usort($done, static fn (array $a, array $b): int => strcmp((string) $b['completed_at'], (string) $a['completed_at']));
     $done = array_slice($done, 0, 10);
 
-    relationships_respond(200, ['ok' => true, 'roster' => relationships_todo_roster(), 'open_todos' => $open, 'recent_completed_todos' => $done]);
+    relationships_respond(200, ['ok' => true, 'roster' => relationships_todo_assignees($pdo), 'open_todos' => $open, 'recent_completed_todos' => $done]);
 }
 
 if ($action === 'global') {
@@ -438,14 +441,11 @@ if ($action === 'global') {
     );
     $countStmt->execute($territoryFilter['params']);
     foreach ($countStmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
-        // Only tally names that are still on the current roster -- a task
-        // assigned before a roster edit (there isn't one today, but this
-        // keeps the summary from silently including a stray name) would
-        // otherwise inflate a count with no matching header.
-        if (array_key_exists($r['assigned_to_name'], $counts)) {
-            $counts[$r['assigned_to_name']] = (int) $r['n'];
-        }
+        // 2026-12-28: anyone with a ConnectWise login can now be assigned, so anyone else with open
+        // tasks is added after the fixed roster instead of being left out.
+        $counts[$r['assigned_to_name']] = (int) $r['n'];
     }
+    $roster = array_map('strval', array_keys($counts));
 
     $taskStmt = $pdo->prepare(
         "SELECT t.id, t.description, t.assigned_to_name, t.customer_id, c.name AS customer_name,
@@ -645,9 +645,14 @@ if ($action === 'rep_todos') {
     // territory scoping as 'global' above -- a restricted rep only ever
     // sees tasks against their own customers, whoever's name was clicked.
     $repName = trim((string) ($_GET['assigned_to_name'] ?? ''));
-    $roster = relationships_todo_roster();
-    if (!in_array($repName, $roster, true)) {
-        relationships_respond(400, ['ok' => false, 'error' => 'Unknown coordinator name.']);
+    $roster = relationships_todo_assignees($pdo);
+    if (!relationships_todo_is_assignable($pdo, $repName)) {
+        // Someone who has since left ConnectWise can still have to-dos to look at.
+        $hasTodos = $pdo->prepare('SELECT EXISTS (SELECT 1 FROM meeting_tasks WHERE assigned_to_name = :n1) OR EXISTS (SELECT 1 FROM general_todos WHERE assigned_to_name = :n2)');
+        $hasTodos->execute([':n1' => $repName, ':n2' => $repName]);
+        if ($repName === '' || !(int) $hasTodos->fetchColumn()) {
+            relationships_respond(400, ['ok' => false, 'error' => 'Unknown coordinator name.']);
+        }
     }
 
     $territoryFilter = $allowedTerritories === null
@@ -1071,9 +1076,8 @@ if ($action === 'add_general_todo') {
         $dueDate = $dueDateRaw;
     }
 
-    $roster = relationships_todo_roster();
-    if ($customerId <= 0 || $description === '' || !in_array($assignedToName, $roster, true)) {
-        relationships_respond(400, ['ok' => false, 'error' => 'Missing/invalid customer_id, description, or assigned_to_name (must be one of the roster names).']);
+    if ($customerId <= 0 || $description === '' || !relationships_todo_is_assignable($pdo, $assignedToName)) {
+        relationships_respond(400, ['ok' => false, 'error' => 'Missing/invalid customer_id, description, or assigned_to_name (must be one of the roster names or a ConnectWise member).']);
     }
     if (mb_strlen($description) > 500) {
         relationships_respond(400, ['ok' => false, 'error' => 'To-do description is too long (500 characters max).']);
@@ -1145,8 +1149,7 @@ if ($action === 'reassign_general_todo') {
     $data = relationships_read_json_body();
     $todoId = (int) ($data['todo_id'] ?? 0);
     $assignedToName = trim((string) ($data['assigned_to_name'] ?? ''));
-    $roster = relationships_todo_roster();
-    if ($todoId <= 0 || !in_array($assignedToName, $roster, true)) {
+    if ($todoId <= 0 || !relationships_todo_is_assignable($pdo, $assignedToName)) {
         relationships_respond(400, ['ok' => false, 'error' => 'Missing/invalid todo_id or assigned_to_name.']);
     }
 

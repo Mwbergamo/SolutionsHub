@@ -11,6 +11,11 @@
  *   DO TODAY      past-due to-dos (general + meeting to-dos assigned to the
  *                 rep) and PeopleFirst customers with no check-in in 90+ days
  *   PREP FOR      the rep's meetings in the next 7 days that have open to-dos
+ *   OPEN TO-DOS   every other open to-do (general + meeting, dated or not) on
+ *                 the accounts the person is Client Coordinator or territory
+ *                 manager for, whoever it's assigned to, plus their own open
+ *                 to-dos on any account; grouped by account. Added 2026-12-28
+ *                 per Michael. Anything already listed above isn't repeated.
  *   NEXT 30 DAYS  PeopleFirst check-ins coming due (hitting 90 days within 30
  *                 days) and Microsoft 365 renewals, merged, soonest first
  *
@@ -31,6 +36,9 @@
  *     (relationships_todo_roster_cw_email()) -- the same people and addresses
  *     the "We have a next step!" to-do email already goes to.
  *   - To-dos: assigned_to_name, same as My Day's Today's Must-Dos (digest.php).
+ *   - Territory manager: whoever Territory Admin assigns the account's
+ *     territory to (crc_territory_reps, by email). An account whose territory
+ *     has nobody assigned only reaches its coordinator and the team version.
  *   - Meetings: the rep logged it, a to-do on it is assigned to them, or they
  *     are an internal invitee (meeting_attendees). Cancelled meetings and the
  *     hidden "Email To-Dos" placeholder meetings are skipped.
@@ -66,6 +74,7 @@ const DAILY_DIGEST_CHECKIN_DAYS = 90;   // a PeopleFirst client needs a check-in
 const DAILY_DIGEST_LOOKAHEAD_DAYS = 30; // "coming due" window for check-ins (M365 uses Sherweb's warning_days)
 const DAILY_DIGEST_MEETING_DAYS = 7;    // meetings this far ahead show under Prep For
 const DAILY_DIGEST_NO_COORDINATOR = 'No coordinator';
+const DAILY_DIGEST_OPEN_TODO_LIMIT = 40; // open to-dos listed per email before "See all"
 
 /* ------------------------------------------------------------------ dates */
 
@@ -167,6 +176,26 @@ function daily_digest_owners(?string $coordinatorNames, ?string $coordinatorIden
     return array_values(array_unique($owners));
 }
 
+/**
+ * territory_name => [person, ...] from Territory Admin's assignments: the roster name where the email
+ * matches, otherwise their ConnectWise name, otherwise the email itself.
+ */
+function daily_digest_territory_managers(PDO $pdo, array $recipients): array
+{
+    $byEmail = [];
+    foreach ($pdo->query('SELECT lower(email) AS email, name FROM cw_members ORDER BY cw_member_id DESC')->fetchAll(PDO::FETCH_ASSOC) as $m) {
+        $byEmail[(string) $m['email']] = (string) $m['name'];
+    }
+    foreach ($recipients as $name => $r) {
+        $byEmail[strtolower($r['email'])] = $name;
+    }
+    $out = [];
+    foreach ($pdo->query('SELECT lower(email) AS email, territory_name FROM crc_territory_reps ORDER BY id ASC')->fetchAll(PDO::FETCH_ASSOC) as $t) {
+        $out[(string) $t['territory_name']][] = $byEmail[(string) $t['email']] ?? (string) $t['email'];
+    }
+    return array_map(static fn (array $n): array => array_values(array_unique($n)), $out);
+}
+
 /* ------------------------------------------------------------------ data */
 
 /** Opens Relationships with the Add to Outlook picker for one to-do ('general' | 'meeting'). */
@@ -199,6 +228,7 @@ function daily_digest_blank_person(string $name, ?array $recipient): array
         'past_due' => [],
         'pf_overdue' => [],
         'meetings' => [],
+        'account_todos' => [],
         'upcoming' => [],
     ];
 }
@@ -307,6 +337,69 @@ function daily_digest_build(PDO $pdo, ?string $today = null): array
         }
     }
 
+    // ---- Every other open to-do, by account: coordinator + territory manager + assignee --------
+    $managers = daily_digest_territory_managers($pdo, $recipients);
+    $listed = []; // person => ["source:id" => true] already shown to them above
+    foreach ($people as $name => $p) {
+        foreach ($p['past_due'] as $t) {
+            $listed[$name][$t['source'] . ':' . $t['id']] = true;
+        }
+        foreach ($p['meetings'] as $m) {
+            foreach ($m['tasks'] as $t) {
+                $listed[$name]['meeting:' . $t['id']] = true;
+            }
+        }
+    }
+    $openTodos = []; // all of them once, for the team version (past-due ones have their own list there)
+    $openRows = $pdo->query(
+        "SELECT 'general' AS source, t.id, t.description, t.assigned_to_name, t.due_date, NULL AS meeting_subject,
+                c.id AS customer_id, c.name AS customer_name, c.connectwise_id, c.territory_name, c.coordinator_name, c.coordinator_identifier
+           FROM general_todos t JOIN customers c ON c.id = t.customer_id
+          WHERE t.completed_at IS NULL AND t.removed_at IS NULL
+         UNION ALL
+         SELECT 'meeting' AS source, t.id, t.description, t.assigned_to_name, t.due_date, m.subject AS meeting_subject,
+                c.id AS customer_id, c.name AS customer_name, c.connectwise_id, c.territory_name, c.coordinator_name, c.coordinator_identifier
+           FROM meeting_tasks t JOIN customers c ON c.id = t.customer_id JOIN customer_meetings m ON m.id = t.meeting_id
+          WHERE t.completed_at IS NULL AND m.cancelled_at IS NULL"
+    );
+    foreach ($openRows->fetchAll(PDO::FETCH_ASSOC) as $t) {
+        $due = $t['due_date'] ? substr((string) $t['due_date'], 0, 10) : null;
+        $assignee = $rosterName((string) $t['assigned_to_name']) ?? trim((string) $t['assigned_to_name']);
+        $item = [
+            'source' => (string) $t['source'],
+            'id' => (int) $t['id'],
+            'description' => (string) $t['description'],
+            'assigned_to' => $assignee,
+            'meeting_subject' => $t['meeting_subject'] !== null ? (string) $t['meeting_subject'] : null,
+            'due_date' => $due,
+            'days_late' => $due !== null && $due < $today ? daily_digest_days_between($due, $today) : 0,
+            'customer_id' => (int) $t['customer_id'],
+            'customer_name' => (string) $t['customer_name'],
+            'customer_url' => daily_digest_customer_url($t['connectwise_id']),
+        ];
+        if ($item['days_late'] === 0) {
+            $openTodos[] = $item;
+        }
+        $roles = [];
+        foreach (daily_digest_owners($t['coordinator_name'], $t['coordinator_identifier'], $recipients) as $o) {
+            if ($o !== DAILY_DIGEST_NO_COORDINATOR) {
+                $roles[$o][] = 'CRC';
+            }
+        }
+        foreach ($managers[(string) $t['territory_name']] ?? [] as $o) {
+            $roles[$o][] = 'territory manager';
+        }
+        if ($assignee !== '' && !isset($roles[$assignee])) {
+            $roles[$assignee] = [];
+        }
+        foreach ($roles as $o => $r) {
+            $o = (string) $o;
+            if (!isset($listed[$o][$item['source'] . ':' . $item['id']])) {
+                $people[$person($o)]['account_todos'][] = $item + ['roles' => $r];
+            }
+        }
+    }
+
     // ---- PeopleFirst check-ins (90-day rule), by Client Coordinator ---------------------------
     $pf = $pdo->query(
         "SELECT c.name, c.connectwise_id, c.last_client_checkin_at, c.coordinator_name, c.coordinator_identifier
@@ -365,8 +458,11 @@ function daily_digest_build(PDO $pdo, ?string $today = null): array
     }
 
     // ---- Sort every list: most urgent first ----------------------------------------------------
+    $byDue = static fn (array $a, array $b): int => [$a['due_date'] ?? '9999-99-99', $a['customer_name'], $a['id']] <=> [$b['due_date'] ?? '9999-99-99', $b['customer_name'], $b['id']];
+    usort($openTodos, $byDue);
     foreach ($people as &$p) {
         usort($p['past_due'], static fn (array $a, array $b): int => [$b['days_late'], $a['customer_name']] <=> [$a['days_late'], $b['customer_name']]);
+        usort($p['account_todos'], $byDue); // soonest (or most overdue) first, undated last
         // Never-logged first, then longest since.
         usort($p['pf_overdue'], static fn (array $a, array $b): int => [$b['days_since'] ?? PHP_INT_MAX, $a['customer_name']] <=> [$a['days_since'] ?? PHP_INT_MAX, $b['customer_name']]);
         usort($p['upcoming'], static fn (array $a, array $b): int => [$a['date'], $a['type'], $a['customer_name']] <=> [$b['date'], $b['type'], $b['customer_name']]);
@@ -377,6 +473,7 @@ function daily_digest_build(PDO $pdo, ?string $today = null): array
         'today' => $today,
         'people' => $people,
         'recipients' => $recipients,
+        'open_todos' => $openTodos,
         'm365_window' => (int) $renewals['warning_days'],
     ];
 }
@@ -388,6 +485,7 @@ function daily_digest_counts(array $p): array
         'past_due' => count($p['past_due']),
         'pf_overdue' => count($p['pf_overdue']),
         'meetings' => count($p['meetings']),
+        'account_todos' => count($p['account_todos']),
         'checkins_due' => count(array_filter($p['upcoming'], static fn (array $u): bool => $u['type'] === 'checkin')),
         'm365' => count(array_filter($p['upcoming'], static fn (array $u): bool => $u['type'] === 'm365')),
         'today' => count($p['past_due']) + count($p['pf_overdue']),
@@ -555,6 +653,51 @@ function daily_digest_section_prep(array $meetings, string $today, bool $team, ?
     return $html . '</td></tr>';
 }
 
+/**
+ * OPEN TO-DOS: one block per account, the account with the most urgent to-do first. $forName = whose
+ * email it is (null = the team version, which names no roles and carries no Add to Outlook links).
+ */
+function daily_digest_section_open_todos(array $todos, ?string $forName, int $limit): string
+{
+    $team = $forName === null;
+    $html = daily_digest_tier('OPEN TO-DOS', '#3D3F8F', $team ? 'Every open to-do that isn\'t past due, by account' : 'On your accounts or assigned to you, and not listed above');
+    $html .= '<tr><td style="padding:0 32px;">';
+    if ($todos === []) {
+        return $html . daily_digest_empty($team ? 'No other open to-dos.' : 'No other open to-dos on your accounts.') . '</td></tr>';
+    }
+    $accounts = [];
+    foreach (array_slice($todos, 0, $limit) as $t) {
+        $accounts[$t['customer_id']][] = $t;
+    }
+    foreach ($accounts as $items) {
+        $roles = $team ? [] : $items[0]['roles'];
+        $html .= '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #DFE3EC;border-radius:8px;border-collapse:separate;margin-bottom:10px;">' .
+            '<tr><td style="padding:10px 14px;background:#F6F8FB;' . DAILY_DIGEST_FONT . 'font-size:14px;font-weight:700;color:#1A2233;">' . daily_digest_link($items[0]['customer_url'], $items[0]['customer_name']) .
+            ($roles !== [] ? ' <span style="font-size:12px;font-weight:400;color:#5B6478;">· you\'re the ' . daily_digest_e(implode(' and ', $roles)) . '</span>' : '') . '</td></tr>';
+        foreach ($items as $t) {
+            $mine = !$team && strcasecmp($t['assigned_to'], $forName) === 0;
+            if ($t['due_date'] === null) {
+                $due = 'no due date';
+            } elseif ($t['days_late'] > 0) {
+                $due = '<span style="color:#B23A45;font-weight:700;">' . daily_digest_plural($t['days_late'], 'day') . ' late</span>';
+            } else {
+                $due = 'due ' . daily_digest_e(daily_digest_short_date($t['due_date']));
+            }
+            $html .= '<tr><td style="padding:9px 14px;border-top:1px solid #EDF0F5;">' .
+                '<div style="' . DAILY_DIGEST_FONT . 'font-size:13.5px;color:#1A2233;">&#9744; ' . daily_digest_e($t['description']) . '</div>' .
+                '<div style="' . DAILY_DIGEST_FONT . 'font-size:12px;color:#5B6478;margin-top:2px;">' .
+                ($mine ? '<b style="color:#3A4357;">You</b>' : '<b style="color:#3A4357;">' . daily_digest_e($t['assigned_to']) . '</b>') . ' · ' . $due . ' · ' .
+                ($t['source'] === 'general' ? 'General to-do' : 'Meeting: ' . daily_digest_e((string) $t['meeting_subject'])) .
+                ($mine ? ' · ' . daily_digest_calendar_link($t['source'], $t['id']) : '') . '</div></td></tr>';
+        }
+        $html .= '</table>';
+    }
+    if (($more = daily_digest_more(count($todos), $limit, 'open to-dos')) !== null) {
+        $html .= '<div style="' . DAILY_DIGEST_FONT . 'font-size:13px;font-weight:700;">' . $more . '</div>';
+    }
+    return $html . '</td></tr>';
+}
+
 /** NEXT 30 DAYS: check-ins coming due + M365 renewals. $items are [item, owner|null]. */
 function daily_digest_section_next(array $upcoming, bool $team, int $m365Window, ?int $limit = null): string
 {
@@ -635,6 +778,11 @@ function daily_digest_tagged(array $items, ?string $owner): array
 function daily_digest_headline_rep(array $p): string
 {
     $c = daily_digest_counts($p);
+    if ($c['account_todos'] > 0) {
+        // The Open To-Dos section can hold other people's late to-dos, so only speak for this person's own.
+        return $p['first_name'] . ', you have ' . daily_digest_plural($c['today'], 'thing') . ' to clear today, ' . $c['coming'] . ' coming up and ' .
+            daily_digest_plural($c['account_todos'], 'other open to-do') . ' to keep an eye on.';
+    }
     if ($c['today'] === 0 && $c['coming'] === 0) {
         return $p['first_name'] . ', you\'re all clear today. Nothing past due or coming up.';
     }
@@ -644,11 +792,12 @@ function daily_digest_headline_rep(array $p): string
     return $p['first_name'] . ', you have ' . daily_digest_plural($c['today'], 'thing') . ' to clear today and ' . $c['coming'] . ' coming up.';
 }
 
-/** The three sections for one person (their own items). */
+/** The four sections for one person (their own items). */
 function daily_digest_rep_sections(array $p, string $today, int $m365Window): string
 {
     return daily_digest_section_do_today(daily_digest_tagged($p['past_due'], null), daily_digest_tagged($p['pf_overdue'], null), false) .
         daily_digest_section_prep(daily_digest_tagged($p['meetings'], null), $today, false, $p['name']) .
+        daily_digest_section_open_todos($p['account_todos'], $p['name'], DAILY_DIGEST_OPEN_TODO_LIMIT) .
         daily_digest_section_next(daily_digest_tagged($p['upcoming'], null), false, $m365Window);
 }
 
@@ -747,13 +896,13 @@ function daily_digest_oversight_email(array $data, string $name, int $limit = 5)
         '<td align="right" style="padding:10px 8px;border-bottom:1px solid #EDF0F5;background:' . $bg . ';' . DAILY_DIGEST_FONT . 'font-size:13px;' .
         ($v > 0 && $warn ? 'color:#B23A45;font-weight:700;' : ($v === 0 ? 'color:#8A93A3;' : 'color:#1A2233;')) . '">' . $v . '</td>';
     $board = '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #DFE3EC;border-radius:8px;border-collapse:separate;">' .
-        '<tr>' . $th('Rep', 'left') . $th('Past-due to-dos') . $th('PF ' . DAILY_DIGEST_CHECKIN_DAYS . '+ days') . $th('Meetings w/ to-dos') . $th('Check-ins due ≤30d') . $th('M365 ≤' . $data['m365_window'] . 'd') . '</tr>';
-    $tot = ['past_due' => 0, 'pf_overdue' => 0, 'meetings' => 0, 'checkins_due' => 0, 'm365' => 0];
+        '<tr>' . $th('Rep', 'left') . $th('Past-due to-dos') . $th('PF ' . DAILY_DIGEST_CHECKIN_DAYS . '+ days') . $th('Meetings w/ to-dos') . $th('Other open to-dos') . $th('Check-ins due ≤30d') . $th('M365 ≤' . $data['m365_window'] . 'd') . '</tr>';
+    $tot = ['past_due' => 0, 'pf_overdue' => 0, 'meetings' => 0, 'account_todos' => 0, 'checkins_due' => 0, 'm365' => 0];
     foreach ($rows as $n => $c) {
         $bg = $n === $worst ? '#FDF3F4' : '#FFFFFF';
         $label = daily_digest_e($n) . (!$people[$n]['is_recipient'] ? ' <span style="font-weight:400;color:#5B6478;">(not emailed)</span>' : '');
         $board .= '<tr><td style="padding:10px 8px;border-bottom:1px solid #EDF0F5;background:' . $bg . ';' . DAILY_DIGEST_FONT . 'font-size:13px;font-weight:700;color:#1A2233;">' . $label . '</td>' .
-            $td($c['past_due'], true, $bg) . $td($c['pf_overdue'], true, $bg) . $td($c['meetings'], false, $bg) . $td($c['checkins_due'], false, $bg) . $td($c['m365'], false, $bg) . '</tr>';
+            $td($c['past_due'], true, $bg) . $td($c['pf_overdue'], true, $bg) . $td($c['meetings'], false, $bg) . $td($c['account_todos'], false, $bg) . $td($c['checkins_due'], false, $bg) . $td($c['m365'], false, $bg) . '</tr>';
         foreach ($tot as $k => $_) {
             $tot[$k] += $c[$k];
         }
@@ -763,16 +912,17 @@ function daily_digest_oversight_email(array $data, string $name, int $limit = 5)
         $board .= '<td align="right" style="padding:10px 8px;background:#F6F8FB;' . DAILY_DIGEST_FONT . 'font-size:13px;font-weight:700;color:#1A2233;">' . $v . '</td>';
     }
     $board .= '</tr></table>';
-    $boardNote = 'Totals count each rep\'s items; a customer two coordinators share counts for both. Lists below show each item once.';
+    $boardNote = 'Totals count each rep\'s items; a to-do or customer that several people share counts for each of them. Lists below show each item once.';
 
     $body = '<tr><td style="padding:24px 32px 0 32px;">' . daily_digest_subhead('Team scoreboard') . $board .
         '<div style="' . DAILY_DIGEST_FONT . 'font-size:11.5px;color:#5B6478;margin-top:6px;">' . daily_digest_e($boardNote) . '</div></td></tr>' .
         daily_digest_section_do_today($pastDue, $pf, true, $limit) .
         daily_digest_section_prep($meetings, $today, true, null, $limit) .
+        daily_digest_section_open_todos($data['open_todos'], null, $limit * 3) .
         daily_digest_section_next($upcoming, true, $data['m365_window'], $limit) .
         '<tr><td style="padding:34px 32px 0 32px;"><div style="border-top:2px solid #1A2233;padding-top:16px;' . DAILY_DIGEST_FONT . 'font-size:18px;font-weight:700;color:#1A2233;">Your own items</div>' .
         '<div style="' . DAILY_DIGEST_FONT . 'font-size:13px;color:#5B6478;margin-top:4px;">' . daily_digest_e(daily_digest_headline_rep($me)) . '</div></td></tr>' .
-        (daily_digest_counts($me)['today'] + daily_digest_counts($me)['coming'] > 0 ? daily_digest_rep_sections($me, $today, $data['m365_window']) : '');
+        (daily_digest_counts($me)['today'] + daily_digest_counts($me)['coming'] + daily_digest_counts($me)['account_todos'] > 0 ? daily_digest_rep_sections($me, $today, $data['m365_window']) : '');
 
     $headline = $me['first_name'] . ', the team has ' . daily_digest_plural($teamToday, 'thing') . ' to clear today and ' . $teamComing . ' coming up.';
     $html = daily_digest_page(

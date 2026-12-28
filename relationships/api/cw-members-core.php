@@ -12,7 +12,7 @@
  * like the one this app itself uses, not people).
  *
  * Refreshed nightly by connectwise-cron.php, and on demand when the cache is more than 12 hours old
- * (relationships_cw_members_refresh_if_stale(), called by the add-in's roster action). A failed
+ * (relationships_cw_members_refresh_if_stale(), run by the add-in's roster action after it answers). A failed
  * refresh keeps the last good list.
  *
  * The 7-name fixed roster (relationships_todo_roster(), catalog.php) is unchanged and always
@@ -97,9 +97,19 @@ function relationships_cw_members_refresh_if_stale(PDO $pdo, ?callable $fetch = 
     } catch (Throwable $e) {
         error_log('[cw-members] refresh failed: ' . $e->getMessage());
         // Don't retry on every dropdown load while ConnectWise is down: wait an hour.
-        $pdo->prepare('INSERT INTO cw_sync_meta (key, value) VALUES (:k, :v) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
-            ->execute([':k' => 'cw_members_synced_at', ':v' => (string) max($last, time() - RELATIONSHIPS_CW_MEMBERS_MAX_AGE_SECONDS + 3600)]);
+        try {
+            $pdo->prepare('INSERT INTO cw_sync_meta (key, value) VALUES (:k, :v) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
+                ->execute([':k' => 'cw_members_synced_at', ':v' => (string) max($last, time() - RELATIONSHIPS_CW_MEMBERS_MAX_AGE_SECONDS + 3600)]);
+        } catch (Throwable $e2) {
+            error_log('[cw-members] could not record the failed refresh: ' . $e2->getMessage()); // e.g. database locked
+        }
     }
+}
+
+/** True once at least one ConnectWise member has been cached. */
+function relationships_cw_members_cached(PDO $pdo): bool
+{
+    return $pdo->query('SELECT 1 FROM cw_members LIMIT 1')->fetchColumn() !== false;
 }
 
 /**

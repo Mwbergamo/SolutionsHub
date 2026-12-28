@@ -444,7 +444,8 @@
     // 2026-09-15 per Michael.
     meetingsLoading: false,
     meetings: null, // array once loaded (newest meeting first), each with a nested .tasks array (oldest first)
-    meetingsRoster: [], // the 7 fixed assignee names, from the server (relationships_todo_roster())
+    meetingsRoster: [], // the 7 fixed assignee names, from the server (relationships_todo_roster()) -- risk-scan assign only
+    todoAssignees: [], // who a to-do can go to: those 7 plus every ConnectWise member (relationships_todo_assignees())
     meetingsError: null,
     meetingAddOpen: false,
     meetingDraftSubject: '',
@@ -502,6 +503,7 @@
     todoListLoading: false,
     todoListError: null,
     todoAddOpen: false,
+    todoAddIn: 'list', // where the open add form shows: 'list' (the drill-down) | 'panel' (the To-Dos box)
     todoDraftDescription: '',
     todoDraftAssignee: '',
     todoDraftDueDate: '', // "YYYY-MM-DD" | ''
@@ -1331,6 +1333,7 @@
     state.meetingsLoading = false;
     state.meetings = null;
     state.meetingsRoster = [];
+    state.todoAssignees = [];
     state.meetingsError = null;
     state.meetingAddOpen = false;
     state.meetingDraftSubject = '';
@@ -1395,6 +1398,7 @@
       if (r.data && r.data.ok) {
         state.meetings = r.data.meetings;
         state.meetingsRoster = r.data.roster;
+        state.todoAssignees = r.data.assignees || r.data.roster;
         // Deliberately no default assignee here (2026-09-23, per Michael:
         // "By default, the to-do should not show any rep" -- a rep must
         // actively pick one from the blank-first dropdown, see
@@ -2097,7 +2101,8 @@
         // from there needs its own open_todos/recent_completed_todos
         // arrays (and the card's badge) back in sync, same "reload after
         // mutate" idiom as the rep-todos refresh just above.
-        if (state.todoView === 'list' && state.selectedCustomer) {
+        // Always, not just when the drilldown is open (2026-12-28).
+        if (state.selectedCustomer) {
           loadTodoSummary(state.selectedCustomer.customer.id);
           loadTodoList(state.selectedCustomer.customer.id);
         }
@@ -2143,10 +2148,16 @@
     });
   }
 
-  function loadTodoList(customerId) {
+  // Loads the list for the To-Dos box too, so it no longer opens the
+  // drill-down itself -- openTodoList() below does that (2026-12-28).
+  function openTodoList(customerId) {
     state.todoView = 'list';
-    state.todoListLoading = true;
     state.todoListError = null;
+    loadTodoList(customerId);
+  }
+
+  function loadTodoList(customerId) {
+    state.todoListLoading = true;
     var requestFor = Number(customerId);
     render();
     apiGet('api/meetings.php?action=todo_list&customer_id=' + encodeURIComponent(customerId)).then(function (r) {
@@ -2213,8 +2224,8 @@
 
   function toggleGeneralTodoDone(todoId, completed, customerId) {
     // Checked off from a rep's own To-Dos screen (added 2026-12-09): reload
-    // that list instead of the customer's To-Do card -- loadTodoList()
-    // would flip state.todoView to 'list' for a customer that isn't open.
+    // that list instead of the customer's To-Do card -- that customer
+    // isn't open here.
     var fromRepTodos = state.view === 'rep-todos' && !!state.repTodosName;
     function afterToggle(errorText) {
       state.todoTogglingId = null;
@@ -2222,7 +2233,7 @@
         loadRepTodos(state.repTodosName); // clears repTodosError, so set it after
         if (errorText) { state.repTodosError = errorText; render(); }
       } else {
-        if (errorText) state.todoListError = errorText;
+        state.todoListError = errorText || null;
         refreshTodoViews(customerId);
       }
     }
@@ -2237,6 +2248,7 @@
 
   function reassignGeneralTodo(todoId, assignedToName, customerId) {
     state.todoReassigningId = todoId;
+    state.todoListError = null;
     render();
     apiPost('api/meetings.php?action=reassign_general_todo', { todo_id: todoId, assigned_to_name: assignedToName }).then(function (r) {
       state.todoReassigningId = null;
@@ -2258,6 +2270,7 @@
     var t = all.filter(function (x) { return x.id === todoId; })[0];
     if (!window.confirm('Remove the to-do “' + (t ? t.description : 'this to-do') + '”? This can’t be undone.')) return;
     state.todoRemovingId = todoId;
+    state.todoListError = null;
     render();
     apiPost('api/meetings.php?action=remove_general_todo', { todo_id: todoId }).then(function (r) {
       state.todoRemovingId = null;
@@ -2491,7 +2504,9 @@
         loadTodoSummary(id);
         if (state.pendingTodoListFocus) {
           state.pendingTodoListFocus = false;
-          loadTodoList(id);
+          openTodoList(id);
+        } else {
+          loadTodoList(id); // for the To-Dos box
         }
         resetRiskScansState();
         loadRiskScans(id);
@@ -6957,7 +6972,7 @@
       }
       var list = state.todoList || { open_todos: [], recent_completed_todos: [], roster: [] };
 
-      if (state.todoAddOpen) {
+      if (state.todoAddOpen && state.todoAddIn === 'list') {
         html += todoAddFormHtml(detail, list.roster || []);
       } else {
         html += '<button type="button" class="meetings-add-btn small" data-action="todo-add-open">+ Add To-Do</button>';
@@ -6989,7 +7004,7 @@
     return '<div class="task-add-form">' +
       '<input type="text" id="todoDescriptionInput" class="meeting-form-input" placeholder="To-do description" value="' + escapeHtml(state.todoDraftDescription) + '" maxlength="500">' +
       '<select id="todoAssigneeSelect" class="meeting-form-select">' +
-        '<option value=""' + (state.todoDraftAssignee === '' ? ' selected' : '') + '>Select a rep…</option>' +
+        '<option value=""' + (state.todoDraftAssignee === '' ? ' selected' : '') + '>Select a person…</option>' +
         roster.map(function (name) {
           return '<option value="' + escapeHtml(name) + '"' + (state.todoDraftAssignee === name ? ' selected' : '') + '>' + escapeHtml(name) + '</option>';
         }).join('') +
@@ -7008,7 +7023,7 @@
   // button on each To-Do that allows the rep to add that item to their
   // outlook calendar") -- api/todo-calendar.php puts a block on the signed-in
   // rep's own Outlook calendar; adding the same to-do again moves it. Shown on
-  // open to-dos only: the customer's To-Do List, its Meeting To-Dos, and the
+  // open to-dos only: the customer's To-Do List, its To-Dos box, and the
   // rep's own To-Dos screen.
 
   function todoCalKey(source, id) { return (source === 'general' ? 'general' : 'meeting') + ':' + id; }
@@ -7966,7 +7981,7 @@
     for (var i = 0; i < els.length; i++) els[i].classList.remove('layout-dragging', 'layout-drop');
   }
 
-  // Meetings + Meeting To-Dos + the pillar grid/Cross-Sell roster -- the
+  // Meetings + To-Dos + the pillar grid/Cross-Sell roster -- the
   // part of the dashboard that always renders the same way regardless of
   // Edit View, just relocated 2026-10-13 (Meetings used to sit beside the
   // roster; now it's above the whole pillar section, per Michael).
@@ -7976,7 +7991,7 @@
 
     html += sherwebCustomerPanelHtml(detail.customer);
     html += meetingsPanelHtml(detail.customer.id);
-    html += meetingTasksPanelHtml();
+    html += meetingTasksPanelHtml(detail);
 
     html += '<div class="dashboard-grid">';
 
@@ -8984,8 +8999,8 @@
             // someone." Selected whenever nothing's been picked yet
             // (state.taskDraftAssignee === ''), which is now always true
             // when this form first opens -- see task-add-open above.
-            '<option value=""' + (state.taskDraftAssignee === '' ? ' selected' : '') + '>Select a rep\u2026</option>' +
-            state.meetingsRoster.map(function (name) {
+            '<option value=""' + (state.taskDraftAssignee === '' ? ' selected' : '') + '>Select a person\u2026</option>' +
+            state.todoAssignees.map(function (name) {
               return '<option value="' + escapeHtml(name) + '"' + (state.taskDraftAssignee === name ? ' selected' : '') + '>' + escapeHtml(name) + '</option>';
             }).join('') +
           '</select>' +
@@ -9048,28 +9063,55 @@
   // The separate box "under the Cross-Sell Opportunities box" Michael
   // asked for -- every task from every one of this customer's meetings,
   // flattened into one checklist-styled list (open first).
-  function meetingTasksPanelHtml() {
+  // 2026-12-28, per Michael: also lists the customer's general to-dos
+  // (state.todoList), with its own "+ Add To-Do" -- no meeting needed.
+  function meetingTasksPanelHtml(detail) {
+    var customerId = detail.customer.id;
+    var list = state.todoList || { open_todos: [], recent_completed_todos: [], roster: [] };
+    var addingHere = state.todoAddOpen && state.todoAddIn === 'panel';
     var html = '<div class="meeting-tasks-panel">';
-    html += '<div class="roster-title">Meeting To-Dos</div>';
-    html += '<div class="roster-sub">Tasks from this customer’s meetings. Check one off when it’s done.</div>';
+    html += '<div class="meetings-panel-header">' +
+      '<div class="roster-title">To-Dos</div>' +
+      (addingHere ? '' : '<button type="button" class="meetings-add-btn" data-action="todo-add-open" data-where="panel">+ Add To-Do</button>') +
+    '</div>';
+    html += '<div class="roster-sub">General to-dos and tasks from this customer’s meetings. Check one off when it’s done.</div>';
+
+    // The open drill-down shows this same message itself.
+    if (state.todoListError && state.todoView !== 'list') {
+      html += '<div class="meetings-error">' + escapeHtml(state.todoListError) + '</div>';
+    }
+    if (addingHere) {
+      html += todoAddFormHtml(detail, (list.roster && list.roster.length) ? list.roster : state.todoAssignees);
+    }
 
     var allTasks = [];
+    (list.open_todos || []).concat(list.recent_completed_todos || []).forEach(function (t) {
+      if (t.source === 'general') allTasks.push({ task: t, general: true });
+    });
     (state.meetings || []).forEach(function (m) {
       m.tasks.forEach(function (t) { allTasks.push({ task: t, meetingSubject: m.subject }); });
     });
+    // Open first, soonest due date first, undated last.
     allTasks.sort(function (a, b) {
       var aDone = a.task.completed_at ? 1 : 0;
       var bDone = b.task.completed_at ? 1 : 0;
-      return aDone - bDone;
+      if (aDone !== bDone || aDone) return aDone - bDone;
+      var aDue = a.task.due_date || '9999-99-99';
+      var bDue = b.task.due_date || '9999-99-99';
+      return aDue < bDue ? -1 : (aDue > bDue ? 1 : 0);
     });
 
-    if (state.meetingsLoading && !state.meetings) {
+    if (allTasks.length === 0 && ((state.meetingsLoading && !state.meetings) || (state.todoListLoading && !state.todoList))) {
       html += '<div class="loading">Loading…</div>';
     } else if (allTasks.length === 0) {
-      html += '<div class="roster-empty">No tasks yet — add one from a logged meeting above.</div>';
+      html += addingHere ? '' : '<div class="roster-empty">No to-dos yet — add one here, or from a logged meeting above.</div>';
     } else {
       html += '<div class="meeting-task-list">';
       allTasks.forEach(function (item) {
+        if (item.general) {
+          html += '<div class="meeting-task-with-context">' + generalTodoItemHtml(item.task, customerId) + '</div>';
+          return;
+        }
         html += '<div class="meeting-task-with-context">' +
           meetingTaskItemHtml(item.task) +
           '<div class="meeting-task-context">from “' + escapeHtml(item.meetingSubject) + '”</div>' +
@@ -11264,12 +11306,13 @@
       var formstackTab = completing ? window.open('', '_blank') : null;
       toggleTaskDone(parseInt(el.getAttribute('data-task'), 10), completing, formstackTab);
     } else if (action === 'open-todos') {
-      loadTodoList(state.selectedCustomer.customer.id);
+      openTodoList(state.selectedCustomer.customer.id);
     } else if (action === 'todos-close') {
       state.todoView = null;
       render();
     } else if (action === 'todo-add-open') {
       state.todoAddOpen = true;
+      state.todoAddIn = el.getAttribute('data-where') === 'panel' ? 'panel' : 'list';
       state.todoDraftDescription = '';
       state.todoDraftAssignee = ''; // blank-first, per the same "a rep has to choose" rule as task-add-open
       state.todoDraftDueDate = '';

@@ -414,8 +414,27 @@ if ($action === 'roster') {
     // CodeBlue employee with a ConnectWise account." Now the fixed roster PLUS every active CodeBlue
     // ConnectWise member (cw-members-core.php), A to Z. The member list is cached and refreshed here
     // when it's more than 12 hours old (and nightly by connectwise-cron.php).
+    //
+    // 2026-12-28: answer from the cache FIRST, then refresh. Refreshing first made the dropdown wait
+    // on ConnectWise (up to 3 one-minute tries), which left it empty in the add-in.
+    $finish = function_exists('fastcgi_finish_request') ? 'fastcgi_finish_request'
+        : (function_exists('litespeed_finish_request') ? 'litespeed_finish_request' : null);
+    if ($finish === null) {
+        // This PHP can't answer early: only make the rep wait when there is no cached list at all.
+        if (!relationships_cw_members_cached($pdo)) {
+            relationships_cw_members_refresh_if_stale($pdo);
+        }
+        relationships_respond(200, ['ok' => true, 'roster' => relationships_todo_assignees($pdo)]);
+    }
+    ignore_user_abort(true);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(['ok' => true, 'roster' => relationships_todo_assignees($pdo)]);
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        session_write_close(); // don't hold the rep's session while ConnectWise answers
+    }
+    $finish();
     relationships_cw_members_refresh_if_stale($pdo);
-    relationships_respond(200, ['ok' => true, 'roster' => relationships_todo_assignees($pdo)]);
+    exit;
 }
 
 if ($action === 'match') {
