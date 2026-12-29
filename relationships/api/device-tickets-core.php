@@ -12,7 +12,7 @@ require_once __DIR__ . '/connectwise.php';
 require_once __DIR__ . '/contacts-admin-core.php';
 
 // Both ids read from the live board, 2026-12-29.
-const DEVICE_TICKET_BOARD_ID = 17;      // Professional Services - RIC
+const DEVICE_TICKET_BOARD_ID = 1;       // Professional Services - RIC (17 is its Closed status, not the board)
 const DEVICE_TICKET_STATUS_NEW_ID = 16; // New
 const DEVICE_TICKET_TYPES = ['remove', 'checkin'];
 const DEVICE_TICKET_CHECKIN_TEXT = 'This device is known to be still on contract but shows offline. Please contact the customer to determine if the agent needs to be re-installed or removed';

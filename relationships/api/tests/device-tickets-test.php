@@ -16,7 +16,7 @@ check('check-in subject', device_ticket_subject('checkin', 'DESKTOP-0V665SB', $l
 check('longest subject fits ConnectWise (100)', mb_strlen(device_ticket_subject('checkin', str_repeat('X', 50))) <= 100, true);
 $p = device_ticket_payload('checkin', 6216, ['name' => "LAVOIE-AIO\n", 'os' => 'Windows 11 Pro', 'serial' => '', 'status' => 'Offline'], 44, DEVICE_TICKET_CHECKIN_TEXT, false, 'Jake Bradshaw', $late);
 check('payload', $p, [
-    'summary' => 'Requires Attention - LAVOIE-AIO - Please contact customer', 'recordType' => 'ServiceTicket', 'board' => ['id' => 17], 'status' => ['id' => 16], 'company' => ['id' => 6216],
+    'summary' => 'Requires Attention - LAVOIE-AIO - Please contact customer', 'recordType' => 'ServiceTicket', 'board' => ['id' => 1], 'status' => ['id' => 16], 'company' => ['id' => 6216],
     'initialInternalAnalysis' => "Opened from Clyde by Jake Bradshaw.\nComputer: LAVOIE-AIO\nOS: Windows 11 Pro\nAutomate status: Offline",
     'automaticEmailContactFlag' => false, 'contact' => ['id' => 44], 'initialDescription' => DEVICE_TICKET_CHECKIN_TEXT,
 ]);
