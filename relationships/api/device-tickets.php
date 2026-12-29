@@ -7,6 +7,7 @@
  *
  * GET  ?action=form&customer_id=N&computer=NAME
  *      -> { ok, contacts: [{id, name, phone, email}], default_contact_id, existing: [{id, summary, status}] }
+ * GET  ?action=requests&customer_id=N -> { ok, requests: [{computer, type}] }: open tickets this feature made, for the icons
  * POST ?action=create { customer_id, type: 'remove'|'checkin', device: {name, os, serial, status, last_contact, last_user},
  *                       contact_id?, description, email_contact }
  *      -> { ok, ticket_id, ticket_url, summary }
@@ -37,11 +38,19 @@ if (session_status() === PHP_SESSION_ACTIVE) {
 if ($action === 'form' && !$isPost) {
     try {
         $form = device_ticket_contacts($companyId);
-        $open = relationships_cw_list('/service/tickets', "company/id=$companyId and closedFlag=false and board/id=" . DEVICE_TICKET_BOARD_ID, ['id', 'summary', 'status'], 200);
-        relationships_respond(200, ['ok' => true, 'existing' => device_ticket_existing($open, device_ticket_clean((string) ($_GET['computer'] ?? ''), 50))] + $form);
+        relationships_respond(200, ['ok' => true, 'existing' => device_ticket_existing(device_ticket_open_tickets($companyId), device_ticket_clean((string) ($_GET['computer'] ?? ''), 50))] + $form);
     } catch (Throwable $e) {
         error_log('[relationships/device-tickets] form: ' . $e->getMessage());
         relationships_respond(502, ['ok' => false, 'error' => 'Couldn’t load this customer’s contacts from ConnectWise.']);
+    }
+}
+
+if ($action === 'requests' && !$isPost) {
+    try {
+        relationships_respond(200, ['ok' => true, 'requests' => device_ticket_requests(device_ticket_open_tickets($companyId))]);
+    } catch (Throwable $e) {
+        error_log('[relationships/device-tickets] requests: ' . $e->getMessage());
+        relationships_respond(502, ['ok' => false, 'error' => 'Couldn’t check ConnectWise for open requests.']);
     }
 }
 

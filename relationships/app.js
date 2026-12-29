@@ -8068,6 +8068,7 @@
     state.automateShowAll = false;
     state.deviceMenuId = null;
     state.deviceTicket = null;
+    state.deviceRequests = [];
   }
 
   // ---- Computer actions (2026-12-29) ---------------------------------------
@@ -8076,15 +8077,37 @@
   // one shown here is the same format.
   var DEVICE_ACTIONS = {
     remove: {
-      label: 'Remove Device Notice', text: '', hint: 'Optional: why it’s being removed, or anything the engineer should know.',
+      label: 'Remove Device Notice', text: '', requested: 'Device removal requested', icon: '<circle cx="12" cy="12" r="9"/><path d="M8 12h8"/>', hint: 'Optional: why it’s being removed, or anything the engineer should know.',
       subject: function (name) { return 'Device Removal - ' + name + ' - Requested ' + new Date().toLocaleDateString('en-US', { timeZone: 'America/New_York' }); }
     },
     checkin: {
-      label: 'Check-in Needed', hint: '',
+      label: 'Check-in Needed', hint: '', requested: 'Check-in requested', icon: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5v5M12 16h.01"/>',
       text: 'This device is known to be still on contract but shows offline. Please contact the customer to determine if the agent needs to be re-installed or removed',
       subject: function (name) { return 'Requires Attention - ' + name + ' - Please contact customer'; }
     }
   };
+
+  // Icons beside computers with an open request. Read from ConnectWise's open tickets, so everyone sees them
+  // and they clear when the ticket is closed. If the check fails the list just shows no icons.
+  function loadDeviceRequests() {
+    if (!state.selectedCustomer) return;
+    var id = state.selectedCustomer.customer.id;
+    apiGet('api/device-tickets.php?action=requests&customer_id=' + encodeURIComponent(id)).then(function (r) {
+      if (!r.data || !r.data.ok || !state.selectedCustomer || state.selectedCustomer.customer.id !== id) return;
+      state.deviceRequests = r.data.requests;
+      renderDeviceTicket();
+    }).catch(function () {});
+  }
+
+  function deviceRequestIconsHtml(c) {
+    var name = c.name.toLowerCase();
+    return Object.keys(DEVICE_ACTIONS).filter(function (k) {
+      return (state.deviceRequests || []).some(function (q) { return q.type === k && q.computer.toLowerCase() === name; });
+    }).map(function (k) {
+      var a = DEVICE_ACTIONS[k];
+      return '<span class="device-request ' + k + '" role="img" title="' + a.requested + '" aria-label="' + a.requested + '"><svg viewBox="0 0 24 24" aria-hidden="true">' + a.icon + '</svg></span>';
+    }).join('');
+  }
 
   function deviceMenuHtml(c) {
     if (state.deviceMenuId !== c.id) return '';
@@ -8142,8 +8165,10 @@
       customer_id: state.selectedCustomer.customer.id, type: t.type, contact_id: t.contactId ? Number(t.contactId) : null, description: t.description, email_contact: t.email,
       device: { name: c.name, os: c.os, serial: c.serial, status: c.status, last_contact: c.last_contact ? automateWhen(c.last_contact) : '', last_user: c.last_user }
     }).then(function (r) {
-      if (r.data && r.data.ok) t.result = r.data;
-      else t.error = (r.data && r.data.error) || 'The ticket wasn’t created.';
+      if (r.data && r.data.ok) {
+        t.result = r.data;
+        state.deviceRequests = (state.deviceRequests || []).concat([{ computer: c.name, type: t.type }]);
+      } else t.error = (r.data && r.data.error) || 'The ticket wasn’t created.';
     }).catch(function () {
       t.error = 'The connection dropped before ConnectWise confirmed. Check the board for the ticket before trying again.';
     }).then(function () {
@@ -8506,7 +8531,7 @@
     list.forEach(function (c) {
       var on = String(c.status).toLowerCase() === 'online';
       h += '<div class="automate-row automate-device' + (state.deviceMenuId === c.id ? ' open' : '') + '" data-action="device-menu" data-id="' + c.id + '">' +
-        '<div class="automate-name" title="' + escapeHtml(c.serial ? 'Serial ' + c.serial : '') + '"><button type="button" class="device-name-btn" aria-haspopup="menu" aria-expanded="' + (state.deviceMenuId === c.id) + '">' + escapeHtml(c.name) + ' <span aria-hidden="true">▾</span></button>' + (c.reboot_needed ? ' <span class="automate-warn" title="Windows is waiting on a restart">↻</span>' : '') + '</div>' +
+        '<div class="automate-name" title="' + escapeHtml(c.serial ? 'Serial ' + c.serial : '') + '"><button type="button" class="device-name-btn" aria-haspopup="menu" aria-expanded="' + (state.deviceMenuId === c.id) + '">' + escapeHtml(c.name) + ' <span aria-hidden="true">▾</span></button>' + deviceRequestIconsHtml(c) + (c.reboot_needed ? ' <span class="automate-warn" title="Windows is waiting on a restart">↻</span>' : '') + '</div>' +
         '<div>' + escapeHtml(c.os || '-') + '</div>' +
         '<div><span class="automate-dot ' + (on ? 'on' : 'off') + '"></span>' + escapeHtml(c.status || '-') + '</div>' +
         '<div>' + escapeHtml(automateWhen(c.last_contact)) + '</div>' +
@@ -11469,6 +11494,7 @@
       syncFinanceRecap();
     } else if (action === 'automate-toggle') {
       state.automateOpen = !state.automateOpen;
+      if (state.automateOpen) loadDeviceRequests();
       render();
     } else if (action === 'device-menu') {
       var deviceId = Number(el.getAttribute('data-id'));
@@ -11489,7 +11515,7 @@
       var paneCardId = el.getAttribute('data-card');
       state.customerPaneView = paneCardId;
       if (paneCardId === 'solutions') state.solutionsOpen = true;
-      if (paneCardId === 'computers') state.automateOpen = true;
+      if (paneCardId === 'computers') { state.automateOpen = true; loadDeviceRequests(); }
       if (paneCardId === 'activeservices') state.activeServicesOpen = true;
       if (paneCardId === 'activecontacts') loadAccountContacts(state.selectedCustomer.customer.id);
       render();

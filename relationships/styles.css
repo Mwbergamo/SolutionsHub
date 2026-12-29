@@ -4116,3 +4116,10 @@ textarea.device-ticket-field { resize: vertical; line-height: 1.5; }
 .device-ticket .error-banner { margin: 12px 0 0; }
 .device-ticket-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 .device-ticket-actions .vendor-field-btn { font-size: 13px; padding: 8px 16px; text-decoration: none; }
+.automate-device .automate-name { display: flex; align-items: center; gap: 4px; }
+.automate-device .device-name-btn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.device-request { flex: none; display: inline-flex; margin: -2px 0; cursor: help; }
+.device-request svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.device-request.remove { color: #B42318; }
+.device-request.checkin { color: #8A5A00; }
+@media (max-width: 700px) { .automate-row.automate-device { grid-template-columns: 1.35fr 1fr; } }

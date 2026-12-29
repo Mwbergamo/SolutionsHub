@@ -99,6 +99,27 @@ function device_ticket_existing(array $tickets, string $computer): array
     return $out;
 }
 
+/** Which computers have an open request, read back from the subjects device_ticket_subject() writes. */
+function device_ticket_requests(array $tickets): array
+{
+    $out = [];
+    foreach ($tickets as $t) {
+        $s = trim((string) ($t['summary'] ?? ''));
+        if (preg_match('/^Device Removal - (.+) - Requested \d/i', $s, $m)) {
+            $out[] = ['computer' => $m[1], 'type' => 'remove'];
+        } elseif (preg_match('/^Requires Attention - (.+) - Please contact customer/i', $s, $m)) {
+            $out[] = ['computer' => $m[1], 'type' => 'checkin'];
+        }
+    }
+    return $out;
+}
+
+/** The customer's open tickets on the board. */
+function device_ticket_open_tickets(int $companyId): array
+{
+    return relationships_cw_list('/service/tickets', "company/id=$companyId and closedFlag=false and board/id=" . DEVICE_TICKET_BOARD_ID, ['id', 'summary', 'status'], 200);
+}
+
 /** What went wrong, in a sentence a rep can use. The full ConnectWise response goes to the server log. */
 function device_ticket_error(string $raw): string
 {

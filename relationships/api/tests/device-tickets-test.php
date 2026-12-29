@@ -24,6 +24,8 @@ $p = device_ticket_payload('remove', 6216, ['name' => 'PC-1'], null, '', true, '
 check('no contact: nobody to email, no empty fields', [$p['automaticEmailContactFlag'], isset($p['contact']), isset($p['initialDescription'])], [false, false, false]);
 $open = array_map(static fn (int $i, string $s): array => ['id' => $i, 'summary' => $s, 'status' => ['name' => 'New']], [1, 2, 3, 4], ['Device Removal - PC-1 - Requested 12/1/2026', 'Device Removal - PC-10 - Requested 12/1/2026', 'pc-1 is slow', 'NEWPC-1-B broken']);
 check('existing tickets match the whole name', array_column(device_ticket_existing($open, 'PC-1'), 'id'), [1, 3]);
+$both = [['summary' => device_ticket_subject('remove', 'FRONT - DESK', $late)], ['summary' => device_ticket_subject('checkin', 'PC-10', $late)], ['summary' => 'PC-1 is slow'], ['summary' => 'Device Removal question']];
+check('icons: only tickets with our subjects', device_ticket_requests($both), [['computer' => 'FRONT - DESK', 'type' => 'remove'], ['computer' => 'PC-10', 'type' => 'checkin']]);
 check('error: ConnectWise reason shown', device_ticket_error('ConnectWise request returned HTTP 400 after 1 attempt(s) for https://x — {"code":"InvalidObject","message":"ticket object is invalid","errors":[{"message":"Type is required."}]}'), 'ConnectWise did not accept the ticket: ticket object is invalid Type is required.');
 check('error: no answer warns about a second ticket', str_contains(device_ticket_error('ConnectWise request failed (cURL error 28) after 1 attempt(s)'), 'opened twice'), true);
 echo $fails ? "\n$fails FAILED\n" : "\nALL PASSED\n";
