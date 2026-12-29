@@ -99,6 +99,7 @@ function finance_recap_migrate(PDO $pdo): void
         );
         CREATE INDEX IF NOT EXISTS idx_fr_time_company ON time_entries(cw_company_id);
         CREATE INDEX IF NOT EXISTS idx_fr_time_month ON time_entries(month);
+        CREATE INDEX IF NOT EXISTS idx_fr_time_agreement ON time_entries(agreement_id);
         CREATE TABLE IF NOT EXISTS invoices (
             id INTEGER PRIMARY KEY,
             month TEXT NOT NULL,
@@ -126,7 +127,8 @@ function finance_recap_migrate(PDO $pdo): void
             unit_price REAL NOT NULL DEFAULT 0,
             unit_cost REAL NOT NULL DEFAULT 0,
             ext_cost REAL,
-            billable_option TEXT NOT NULL DEFAULT ''
+            billable_option TEXT NOT NULL DEFAULT '',
+            part TEXT -- part number; NULL on rows synced before 2026-12-29
         );
         CREATE INDEX IF NOT EXISTS idx_fr_prod_invoice ON products(invoice_id);
         CREATE TABLE IF NOT EXISTS expenses (
@@ -153,6 +155,16 @@ function finance_recap_migrate(PDO $pdo): void
             PRIMARY KEY (month, part)
         );
     SQL);
+    // Part numbers came later: add the column and re-pull invoices, keeping the old rows until each month lands.
+    $hasPart = static fn (): bool => in_array('part', array_column($pdo->query('PRAGMA table_info(products)')->fetchAll(PDO::FETCH_ASSOC), 'name'), true);
+    if (!$hasPart()) {
+        $pdo->exec('BEGIN IMMEDIATE');
+        if (!$hasPart()) {
+            $pdo->exec('ALTER TABLE products ADD COLUMN part TEXT');
+            $pdo->exec("UPDATE sync_jobs SET status = 'pending' WHERE part = 'billing'");
+        }
+        $pdo->exec('COMMIT');
+    }
 }
 
 /* ------------------------------------------------------------------ dates */
@@ -361,7 +373,7 @@ function finance_recap_sync_billing(PDO $pdo, string $month, callable $list): in
     $ids = array_values(array_unique(array_map(static fn (array $i): int => (int) $i['id'], $invoices)));
     $products = [];
     foreach (array_chunk($ids, 50) as $chunk) {
-        foreach ($list('/procurement/products', 'invoice/id in (' . implode(',', $chunk) . ')', ['id', 'quantity', 'price', 'cost', 'extCost', 'invoice', 'agreement', 'billableOption', 'cancelledFlag']) as $p) {
+        foreach ($list('/procurement/products', 'invoice/id in (' . implode(',', $chunk) . ')', ['id', 'quantity', 'price', 'cost', 'extCost', 'invoice', 'agreement', 'billableOption', 'cancelledFlag', 'catalogItem']) as $p) {
             $products[] = $p;
         }
     }
@@ -383,7 +395,7 @@ function finance_recap_sync_billing(PDO $pdo, string $month, callable $list): in
             (float) ($i['serviceTotal'] ?? 0), (float) ($i['expenseTotal'] ?? 0), (float) ($i['productTotal'] ?? 0), (float) ($i['agreementAmount'] ?? 0),
         ]);
     }
-    $insProd = $pdo->prepare('INSERT OR REPLACE INTO products (id, invoice_id, agreement_id, quantity, unit_price, unit_cost, billable_option, ext_cost) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+    $insProd = $pdo->prepare('INSERT OR REPLACE INTO products (id, invoice_id, agreement_id, quantity, unit_price, unit_cost, billable_option, ext_cost, part) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
     foreach ($products as $p) {
         $invoiceId = finance_recap_ref($p, 'invoice');
         if ($invoiceId === null || !empty($p['cancelledFlag'])) {
@@ -393,6 +405,7 @@ function finance_recap_sync_billing(PDO $pdo, string $month, callable $list): in
             (int) $p['id'], $invoiceId, finance_recap_ref($p, 'agreement'),
             (float) ($p['quantity'] ?? 1), (float) ($p['price'] ?? 0), (float) ($p['cost'] ?? 0),
             finance_recap_key($p['billableOption'] ?? ''), isset($p['extCost']) ? (float) $p['extCost'] : null,
+            strtoupper(trim((string) ($p['catalogItem']['identifier'] ?? ''))),
         ]);
     }
     $pdo->commit();
@@ -437,12 +450,22 @@ function finance_recap_agreement_share(array $t): float
     return (float) $t['wip_hours'] > 0 ? min(1.0, (float) $t['agreement_hours'] / (float) $t['wip_hours']) : 0.0;
 }
 
+// Corrected agreement profit (Michael, 2026-12-29). The agreements rows keep ConnectWise's numbers; 'actual'
+// (the gauges, the loss alerts) differs three ways:
+//   - Time on the agreement costs $90 an hour, CodeBlue's standard, not each engineer's ConnectWise rate.
+//   - The cost on lines that sell labor is taken out, because the time itself is already counted: the
+//     PeopleFirst member line (forecasted minutes per device; SE-FM-USER before July 2026) and CBT-R
+//     (staffing hours billed ahead).
+//   - Agreement lines paid for by a down payment count as revenue.
+const FINANCE_RECAP_LABOR_COST = 90.0;
+const FINANCE_RECAP_LABOR_PARTS = ['CBT-PF-MEMBER', 'SE-FM-USER', 'CBT-R'];
+
 /** One customer's amounts for every month in the window: ['YYYY-MM' => [row => amount]]. */
 function finance_recap_by_month(PDO $pdo, int $cwCompanyId, string $today): array
 {
     $months = finance_recap_months($today);
     $blank = array_fill_keys(['invoices', 'credit_memos', 'billed_hours', 'agreement_hours', 'wip_hours', 'unapproved_hours', 'non_billable_hours', 'written_off_hours',
-        'billed_expenses', 'billed_products', 'employee_cost', 'expense_cost', 'product_cost', 'agr_revenue', 'agr_cost', 'missing_cost_entries', 'missing_cost_hours'], 0.0);
+        'billed_expenses', 'billed_products', 'employee_cost', 'expense_cost', 'product_cost', 'agr_revenue', 'agr_cost', 'agr_line_labor', 'agr_time', 'agr_labor', 'agr_prepaid', 'missing_cost_entries', 'missing_cost_hours'], 0.0);
     $byMonth = array_fill_keys($months, $blank);
     $add = static function (string $month, string $row, float $v) use (&$byMonth): void {
         if (isset($byMonth[$month])) {
@@ -455,6 +478,8 @@ function finance_recap_by_month(PDO $pdo, int $cwCompanyId, string $today): arra
     foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $t) {
         $row = finance_recap_hours_row($t['status'], $t['billable_option']);
         $add($t['month'], $row, (float) $t[$row === 'billed_hours' ? 'invoice_hours' : 'wip_hours']);
+        $share = finance_recap_agreement_share($t);
+        $add($t['month'], 'agr_labor', round((float) $t['actual_hours'] * FINANCE_RECAP_LABOR_COST * $share, 2));
         if ($t['hourly_cost'] === null) {
             if ((float) $t['actual_hours'] > 0) {
                 $add($t['month'], 'missing_cost_entries', 1);
@@ -464,15 +489,18 @@ function finance_recap_by_month(PDO $pdo, int $cwCompanyId, string $today): arra
         }
         $cost = (float) $t['actual_hours'] * (float) $t['hourly_cost'];
         $add($t['month'], 'employee_cost', $cost);
-        $add($t['month'], 'agr_cost', round($cost * finance_recap_agreement_share($t), 2));
+        $add($t['month'], 'agr_cost', round($cost * $share, 2));
+        $add($t['month'], 'agr_time', round($cost * $share, 2));
     }
 
     $agreementInvoices = [];
+    $hasDownPayment = false;
     $q = $pdo->prepare('SELECT * FROM invoices WHERE cw_company_id = :c');
     $q->execute([':c' => $cwCompanyId]);
     foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $i) {
         $add($i['month'], $i['type'] === 'creditmemo' ? 'credit_memos' : 'invoices', (float) $i['subtotal']);
         $add($i['month'], 'billed_expenses', (float) $i['expense_total']);
+        $hasDownPayment = $hasDownPayment || $i['type'] === 'downpayment';
         if ($i['apply_to_type'] === 'agreement') {
             $agreementInvoices[(int) $i['id']] = ['month' => $i['month'], 'subtotal' => (float) $i['subtotal'], 'lines' => 0.0, 'one_off' => 0.0];
         }
@@ -492,12 +520,19 @@ function finance_recap_by_month(PDO $pdo, int $cwCompanyId, string $today): arra
                 $agreementInvoices[(int) $p['invoice_id']]['one_off'] += $price;
             } else {
                 $add($p['month'], 'agr_cost', (float) $p['quantity'] * (float) $p['unit_cost']);
+                if (in_array($p['part'], FINANCE_RECAP_LABOR_PARTS, true)) {
+                    $add($p['month'], 'agr_line_labor', (float) $p['quantity'] * (float) $p['unit_cost']);
+                }
             }
         }
     }
     foreach ($agreementInvoices as $i) {
         // The lines' unrounded sum is what ConnectWise shows; a flat-fee agreement has no lines adding up to it.
         $add($i['month'], 'agr_revenue', (abs($i['lines'] - $i['subtotal']) < 1 ? $i['lines'] : $i['subtotal']) - $i['one_off']);
+        // Prepaid with a down payment: the invoice comes out near $0 while the prepayment is drawn down.
+        if ($hasDownPayment && $i['lines'] - $i['subtotal'] >= 1) {
+            $add($i['month'], 'agr_prepaid', $i['lines'] - $i['subtotal']);
+        }
     }
 
     $q = $pdo->prepare('SELECT x.*, i.month AS invoice_month FROM expenses x LEFT JOIN invoices i ON i.id = x.invoice_id WHERE x.cw_company_id = :c');
@@ -514,6 +549,12 @@ function finance_recap_by_month(PDO $pdo, int $cwCompanyId, string $today): arra
     return $byMonth;
 }
 
+/** Corrected agreement cost: ConnectWise's, with its time cost and the cost on labor lines replaced by hours x $90. */
+function finance_recap_actual_cost(array $sums): float
+{
+    return $sums['agr_cost'] - $sums['agr_time'] - $sums['agr_line_labor'] + $sums['agr_labor'];
+}
+
 /** One customer's Recap: ['periods' => [key => label], 'billing' => [key => rows], 'agreements' => [key => rows], ...]. */
 function finance_recap_build(PDO $pdo, int $cwCompanyId, ?string $today = null): array
 {
@@ -521,7 +562,7 @@ function finance_recap_build(PDO $pdo, int $cwCompanyId, ?string $today = null):
     $periods = finance_recap_periods($today);
     $byMonth = finance_recap_by_month($pdo, $cwCompanyId, $today);
     $blank = array_fill_keys(array_keys(reset($byMonth)), 0.0);
-    $out = ['periods' => [], 'billing' => [], 'agreements' => [], 'missing_cost' => []];
+    $out = ['periods' => [], 'billing' => [], 'agreements' => [], 'actual' => [], 'missing_cost' => []];
     foreach ($periods as $key => [$label, $first, $last]) {
         $s = $blank;
         foreach ($byMonth as $m => $vals) {
@@ -546,6 +587,12 @@ function finance_recap_build(PDO $pdo, int $cwCompanyId, ?string $today = null):
         $out['agreements'][$key] = [
             'revenue' => round($s['agr_revenue'], 2), 'cost' => round($s['agr_cost'], 2),
             'gross_profit' => round($s['agr_revenue'] - $s['agr_cost'], 2) + 0.0, 'margin' => finance_recap_margin($s['agr_revenue'], $s['agr_cost']),
+        ];
+        $earned = $s['agr_revenue'] + $s['agr_prepaid'];
+        $spent = finance_recap_actual_cost($s);
+        $out['actual'][$key] = [
+            'prepaid' => round($s['agr_prepaid'], 2), 'revenue' => round($earned, 2), 'labor' => round($s['agr_labor'], 2), 'other_cost' => round($spent - $s['agr_labor'], 2) + 0.0, 'cost' => round($spent, 2),
+            'gross_profit' => round($earned - $spent, 2) + 0.0, 'margin' => finance_recap_margin($earned, $spent),
         ];
         $out['missing_cost'][$key] = ['entries' => (int) $s['missing_cost_entries'], 'hours' => round($s['missing_cost_hours'], 2)];
     }
@@ -572,7 +619,7 @@ function finance_recap_alerts_blocked(PDO $pdo): ?string
 
 /**
  * One customer's alerts, or null:
- *   loss  -- agreement margin below 0% this year through last month (in January: all of last year).
+ *   loss  -- agreement margin (corrected, see FINANCE_RECAP_LABOR_COST) below 0% this year through last month (in January: all of last year).
  *            A customer billed once a year is judged on the last 12 months instead, so the months between
  *            invoices don't read as losses. No agreement revenue in the period: nothing to judge.
  *   hours -- last month's Non-Billed Agreement Hours at least 25% (and 5 hours) above their average month
@@ -590,8 +637,8 @@ function finance_recap_alerts(PDO $pdo, int $cwCompanyId, bool $billedAnnually, 
     $revenue = $cost = 0.0;
     foreach ($byMonth as $m => $v) {
         if ($m >= $from && $m <= $last) {
-            $revenue += $v['agr_revenue'];
-            $cost += $v['agr_cost'];
+            $revenue += $v['agr_revenue'] + $v['agr_prepaid'];
+            $cost += finance_recap_actual_cost($v);
         }
     }
     $loss = null;
@@ -618,6 +665,111 @@ function finance_recap_alerts(PDO $pdo, int $cwCompanyId, bool $billedAnnually, 
         }
     }
     return $loss === null && $hours === null ? null : ['loss' => $loss, 'hours' => $hours];
+}
+
+/* ------------------------------------------------------------------ PeopleFirst member pricing */
+// Michael, 2026-12-29: show what each PeopleFirst member price should be, given the agreement hours we
+// actually spend. Same math as the PeopleFirst quote tool (computeManagedIT() in /app.js):
+//   price per member = (support hours x hourly rate + $8 per managed phone) / members
+// except the hours are the real Non-Billed Agreement Hours instead of the tool's minutes per device.
+// Keep both numbers in step with the quote tool.
+
+const FINANCE_RECAP_PF_PART = 'CBT-PF-MEMBER';
+const FINANCE_RECAP_PF_RATE = 180.0;
+const FINANCE_RECAP_PF_PHONE_FEE = 8.0;
+const FINANCE_RECAP_PF_MONTHS = 12; // full months averaged, or since the agreement started
+const FINANCE_RECAP_PF_STAFF_AUG = 'Staff Augmentation'; // sold on its own line, not in the member price
+
+/**
+ * null: not a PeopleFirst customer. Otherwise ['status' => 'ok', ...numbers], or a status saying why there
+ * are none: no_members (no active member line), not_synced (price or start date not pulled yet),
+ * no_history (no full month yet), time_missing (a month of time entries has never synced).
+ */
+function finance_recap_member_pricing(PDO $pdo, PDO $rel, int $customerId, ?string $today = null): ?array
+{
+    $today ??= finance_recap_today();
+    $q = $rel->prepare('SELECT is_peoplefirst FROM customers WHERE id = :id');
+    $q->execute([':id' => $customerId]);
+    if (!(int) $q->fetchColumn()) {
+        return null;
+    }
+    $q = $rel->prepare(
+        'SELECT s.cw_agreement_id, s.qty, s.unit_price, a.start_date FROM customer_services s LEFT JOIN cw_sync_queue a ON a.agreement_id = s.cw_agreement_id
+          WHERE s.customer_id = :id AND UPPER(s.product_identifier) = :part AND s.qty > 0 AND s.cw_agreement_id IS NOT NULL'
+    );
+    $q->execute([':id' => $customerId, ':part' => FINANCE_RECAP_PF_PART]);
+    $lines = $q->fetchAll(PDO::FETCH_ASSOC);
+    if ($lines === []) {
+        return ['status' => 'no_members'];
+    }
+    $members = $monthly = 0.0;
+    $agreements = [];
+    $start = null;
+    foreach ($lines as $l) {
+        if ($l['unit_price'] === null || $l['start_date'] === null) {
+            return ['status' => 'not_synced'];
+        }
+        $members += (float) $l['qty'];
+        $monthly += (float) $l['qty'] * (float) $l['unit_price'];
+        $agreements[(int) $l['cw_agreement_id']] = true;
+        $start = $start === null ? $l['start_date'] : min($start, $l['start_date']);
+    }
+    $in = implode(',', array_keys($agreements)); // ints
+    $phones = (float) $rel->query("SELECT COALESCE(SUM(qty), 0) FROM customer_services WHERE cw_agreement_id IN ($in) AND UPPER(product_identifier) LIKE 'CBT-MS-%-MDM'")->fetchColumn();
+
+    // Full months only: the current one is still being entered, and a mid-month start isn't a whole month.
+    $thisMonth = new DateTimeImmutable(substr($today, 0, 7) . '-01');
+    $first = $thisMonth->modify('-' . FINANCE_RECAP_PF_MONTHS . ' months')->format('Y-m');
+    $last = $thisMonth->modify('-1 month')->format('Y-m');
+    $started = new DateTimeImmutable($start);
+    $first = max($first, ($started->format('d') === '01' ? $started : $started->modify('first day of next month'))->format('Y-m'));
+    $months = 0;
+    for ($d = new DateTimeImmutable($first . '-01'); $d->format('Y-m') <= $last; $d = $d->modify('+1 month')) {
+        $months++;
+    }
+    $base = ['members' => $members, 'price' => round($monthly / $members, 2)];
+    if ($months === 0) {
+        return ['status' => 'no_history'] + $base;
+    }
+    $q = $pdo->prepare("SELECT COUNT(*) FROM sync_jobs WHERE part = 'time' AND synced_at IS NOT NULL AND month BETWEEN :f AND :l");
+    $q->execute([':f' => $first, ':l' => $last]);
+    if ((int) $q->fetchColumn() < $months) {
+        return ['status' => 'time_missing'] + $base;
+    }
+
+    $recentMonths = min(3, $months);
+    $recentFrom = $thisMonth->modify("-$recentMonths months")->format('Y-m');
+    $s = ['hours' => 0.0, 'recent' => 0.0, 'staff_aug' => 0.0];
+    $byType = [];
+    $q = $pdo->prepare("SELECT month, status, billable_option, wip_hours, work_type FROM time_entries WHERE agreement_id IN ($in) AND month BETWEEN :f AND :l");
+    $q->execute([':f' => $first, ':l' => $last]);
+    foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $t) {
+        $hours = (float) $t['wip_hours'];
+        if (strcasecmp($t['work_type'], FINANCE_RECAP_PF_STAFF_AUG) === 0) {
+            $s['staff_aug'] += $hours;
+            continue;
+        }
+        if (finance_recap_hours_row($t['status'], $t['billable_option']) !== 'agreement_hours') {
+            continue; // No Charge and Do Not Bill time never counts against the customer (Michael, 2026-12-29)
+        }
+        $s['hours'] += $hours;
+        $s['recent'] += $t['month'] >= $recentFrom ? $hours : 0.0;
+        $type = $t['work_type'] !== '' ? $t['work_type'] : 'No work type';
+        $byType[$type] = ($byType[$type] ?? 0.0) + $hours;
+    }
+    arsort($byType);
+    $avg = $s['hours'] / $months;
+    $covered = max(0.0, $monthly - $phones * FINANCE_RECAP_PF_PHONE_FEE) / FINANCE_RECAP_PF_RATE;
+    $fair = ($avg * FINANCE_RECAP_PF_RATE + $phones * FINANCE_RECAP_PF_PHONE_FEE) / $members;
+    return ['status' => 'ok'] + $base + [
+        'level' => $avg > $covered * 1.05 ? 'under' : ($avg < $covered * 0.95 ? 'covered' : 'even'), // under = underpriced
+        'months' => $months, 'from' => $first, 'to' => $last, 'rate' => FINANCE_RECAP_PF_RATE, 'phones' => $phones,
+        'hours' => round($avg, 1), 'hours_covered' => round($covered, 1), 'recent_hours' => round($s['recent'] / $recentMonths, 1), 'recent_months' => $recentMonths,
+        'price_from_hours' => round($fair, 2), 'monthly_change' => round($fair * $members - $monthly, 2),
+        'cost_rate' => FINANCE_RECAP_LABOR_COST, 'cost_per_member' => round($avg * FINANCE_RECAP_LABOR_COST / $members, 2), 'profit' => finance_recap_margin($monthly, $avg * FINANCE_RECAP_LABOR_COST),
+        'staff_aug_hours' => round($s['staff_aug'] / $months, 1),
+        'work_types' => array_map(static fn (string $k): array => ['name' => $k, 'hours' => round($byType[$k] / $months, 1)], array_slice(array_keys($byType), 0, 3)),
+    ];
 }
 
 /** (Revenue - Cost) / Revenue as a percentage; null when there is no revenue to divide by. */

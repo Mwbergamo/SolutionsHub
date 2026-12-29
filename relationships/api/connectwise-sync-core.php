@@ -51,8 +51,8 @@ function relationships_cw_sync_start(PDO $pdo): array
     $pdo->exec("UPDATE customers SET voip_hosted_elsewhere = 0, voip_hosted_agreement_name = NULL WHERE is_mock = 0");
 
     $insert = $pdo->prepare(
-        'INSERT INTO cw_sync_queue (agreement_id, agreement_type_id, agreement_name, company_cw_id, company_name, status)
-         VALUES (:id, :type, :aname, :cwid, :name, \'pending\')'
+        'INSERT INTO cw_sync_queue (agreement_id, agreement_type_id, agreement_name, company_cw_id, company_name, start_date, status)
+         VALUES (:id, :type, :aname, :cwid, :name, :start, \'pending\')'
     );
 
     $total = 0;
@@ -60,7 +60,7 @@ function relationships_cw_sync_start(PDO $pdo): array
         $agreements = relationships_cw_list(
             '/finance/agreements',
             "type/id=$typeId and agreementStatus='Active'",
-            ['id', 'name', 'company', 'type']
+            ['id', 'name', 'company', 'type', 'startDate']
         );
         foreach ($agreements as $a) {
             if (!isset($a['id'], $a['company']['id'], $a['company']['name'])) {
@@ -72,6 +72,7 @@ function relationships_cw_sync_start(PDO $pdo): array
                 ':aname' => (string) ($a['name'] ?? ''),
                 ':cwid' => (string) $a['company']['id'],
                 ':name' => $a['company']['name'],
+                ':start' => substr((string) ($a['startDate'] ?? ''), 0, 10) ?: null,
             ]);
             $total++;
         }
@@ -138,7 +139,7 @@ function relationships_cw_sync_one_agreement(PDO $pdo, array $catalog, int $agre
     $additions = relationships_cw_list(
         "/finance/agreements/$agreementId/additions",
         "additionStatus='Active'",
-        ['product', 'description', 'invoiceDescription', 'quantity', 'uom']
+        ['product', 'description', 'invoiceDescription', 'quantity', 'uom', 'unitPrice']
     );
 
     // Resolve (and create/rename) the local customer row for this
@@ -186,8 +187,8 @@ function relationships_cw_sync_one_agreement(PDO $pdo, array $catalog, int $agre
         ->execute([':aid' => $agreementId]);
 
     $insert = $pdo->prepare(
-        'INSERT INTO customer_services (customer_id, pillar_id, pillar_name, service_id, service_name, product_label, product_identifier, qty, unit, source, cw_agreement_id)
-         VALUES (:customer_id, :pillar_id, :pillar_name, :service_id, :service_name, :product_label, :product_identifier, :qty, :unit, \'connectwise\', :aid)'
+        'INSERT INTO customer_services (customer_id, pillar_id, pillar_name, service_id, service_name, product_label, product_identifier, qty, unit, unit_price, source, cw_agreement_id)
+         VALUES (:customer_id, :pillar_id, :pillar_name, :service_id, :service_name, :product_label, :product_identifier, :qty, :unit, :unit_price, \'connectwise\', :aid)'
     );
 
     // PeopleFirst: CodeBlue's top-tier, most-inclusive IT Services package.
@@ -234,6 +235,7 @@ function relationships_cw_sync_one_agreement(PDO $pdo, array $catalog, int $agre
             ':product_identifier' => $productId !== '' ? $productId : null,
             ':qty' => $qty,
             ':unit' => $add['uom'] ?? null,
+            ':unit_price' => isset($add['unitPrice']) ? (float) $add['unitPrice'] : null,
             ':aid' => $agreementId,
         ]);
     }

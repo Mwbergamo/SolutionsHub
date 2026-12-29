@@ -697,7 +697,7 @@ function daily_digest_section_profit(array $items, bool $team, ?string $note = n
     $html .= daily_digest_list($rows, '#F1C9CD', '#F6DFE2');
     $more = count($items) - count($rows);
     return $html . '<div style="' . DAILY_DIGEST_FONT . 'font-size:11.5px;color:#5B6478;margin-top:6px;">' . ($more > 0 ? 'And ' . daily_digest_plural($more, 'more account') . '. ' : '') .
-        'Completed months only, calculated from ConnectWise records. See the Billing Recap card on the customer for the full picture.</div></td></tr>';
+        'Completed months only, calculated from ConnectWise records with labor at $90 an hour. See the Billing Recap card on the customer for the full picture.</div></td></tr>';
 }
 
 function daily_digest_meeting_when(array $m, string $today): string

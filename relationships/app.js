@@ -6655,6 +6655,7 @@
 
     var html = '<div class="activity-panel">' + ticketsHtml + todoHtml + recapHtml + '</div>';
     if (recapHtml && state.financeRecapOpen) html += financeRecapPanelHtml();
+    if (recapHtml) html += memberPricingCardHtml();
     html += activityDrilldownHtml(detail);
     html += todoDrilldownHtml(detail);
     return html;
@@ -8180,6 +8181,8 @@
   ];
   var FINANCE_RECAP_AGREEMENT_ROWS = [['Revenue', 'revenue', 'money'], ['Cost', 'cost', 'money'], ['Gross Profit', 'gross_profit', 'money', 'sum'], ['%', 'margin', 'percent', 'sum']];
 
+  var FINANCE_RECAP_ACTUAL_ROWS = [['Revenue', 'revenue', 'money'], ['Paid from a down payment (included above)', 'prepaid', 'money'], ['Labor at $90 an hour', 'labor', 'money'], ['Products and other cost', 'other_cost', 'money'], ['Cost', 'cost', 'money'], ['Gross Profit', 'gross_profit', 'money', 'sum'], ['%', 'margin', 'percent', 'sum']];
+
   function financeRecapValue(v, kind) {
     if (v == null) return '—';
     var s = Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -8218,7 +8221,7 @@
       var year = d.recap.periods.last_year.slice(0, 4);
       sub = (state.financeRecapOpen ? 'Click to hide' : 'Click to view') + ' the full billing recap';
       gauges = '<div class="recap-gauges">' + [['mtd', 'MTD'], ['ytd', 'YTD'], ['last_year', year]].map(function (g) {
-        return financeRecapGaugeHtml(d.recap.agreements[g[0]].margin, g[1]);
+        return financeRecapGaugeHtml(d.recap.actual[g[0]].margin, g[1]);
       }).join('') + '</div>';
     }
     return '<button class="activity-card recap-card" type="button" data-action="recap-toggle" aria-expanded="' + !!state.financeRecapOpen + '">' +
@@ -8235,6 +8238,55 @@
       '<svg viewBox="0 0 92 52" aria-hidden="true"><path class="recap-gauge-track" d="' + arc + '"></path>' +
         (fill > 0 ? '<path class="recap-gauge-fill" pathLength="100" stroke-dasharray="' + fill + ' 200" d="' + arc + '"></path>' : '') + '</svg>' +
       '<div class="recap-gauge-value">' + text + '</div><div class="recap-gauge-label">' + label + '</div></div>';
+  }
+
+  // PeopleFirst Member Pricing (2026-12-29): what the member price should be for the agreement hours we
+  // actually spend. The math is finance_recap_member_pricing() in api/finance-recap-core.php.
+  function memberPricingCardHtml() {
+    var p = state.financeRecap && state.financeRecap.members;
+    if (!p) return '';
+    var money = function (v) { return financeRecapValue(v, 'money'); };
+    var hrs = function (v) { return v.toLocaleString('en-US', { maximumFractionDigits: 1 }) + (v === 1 ? ' hour' : ' hours'); };
+    var h = '<div class="risk-scans-panel member-pricing"><div class="view-title">PeopleFirst Member Pricing</div>';
+    var why = {
+      no_members: 'There is no active PeopleFirst member line (CBT-PF-MEMBER) on this customer’s agreement, so there is no price to check.',
+      not_synced: 'The member price hasn’t been pulled from ConnectWise yet. It fills in after tonight’s sync.',
+      no_history: 'This agreement hasn’t had a full month of time yet.',
+      time_missing: 'Some months of time entries haven’t synced yet, so an average would be wrong. Check back tomorrow.'
+    }[p.status];
+    if (why) return h + '<div class="roster-empty">' + why + '</div></div>';
+
+    var diff = p.price_from_hours - p.price;
+    var period = p.months === 12 ? 'the last 12 months' : p.months === 1 ? 'its one full month so far' : 'its ' + p.months + ' full months so far';
+    var gap = Math.abs(p.hours - p.hours_covered);
+    var tile = function (label, value, sub, cls) {
+      return '<div class="member-price' + (cls ? ' ' + cls : '') + '"><div class="activity-card-label">' + label + '</div><div class="activity-card-value">' + value + '</div><div class="activity-card-sub">' + sub + '</div></div>';
+    };
+    h += '<div class="member-prices">' +
+      tile('Current price', money(p.price), 'per member, ' + p.members.toLocaleString('en-US') + (p.members === 1 ? ' member' : ' members')) +
+      tile('Price based on our hours', money(p.price_from_hours), p.level === 'under' ? money(diff) + ' more per member' : p.level === 'even' ? 'about the same as today' : 'below today’s price', p.level === 'under' ? 'recap-red' : 'recap-green') +
+      (p.profit == null ? '' : tile('Profit on member price', p.profit.toFixed(1) + '%', money(p.cost_per_member) + ' of labor per member at $' + p.cost_rate + ' an hour. Goal: 50%', Number(p.profit.toFixed(1)) >= 50 ? 'recap-green' : 'recap-red')) +
+    '</div>';
+
+    var max = Math.max(p.hours, p.hours_covered, 0.1);
+    var bar = function (label, v, cls) {
+      return '<div class="member-bar-label">' + label + '</div><div class="member-bar"><span class="' + cls + '" style="width:' + (v / max * 100).toFixed(1) + '%"></span></div><div class="member-bar-value">' + hrs(v) + '</div>';
+    };
+    h += '<div class="member-bars">' + bar('Price pays for', p.hours_covered, 'paid') + bar('We use', p.hours, p.level === 'under' ? 'over' : 'used') + '</div>';
+
+    var say = 'We averaged ' + hrs(p.hours) + ' a month on this agreement over ' + period + '. ';
+    if (p.level === 'under') say += 'The current price pays for ' + hrs(p.hours_covered) + ', so ' + hrs(gap) + ' a month aren’t covered. Charging ' + money(p.price_from_hours) + ' per member would add ' + money(p.monthly_change) + ' a month.';
+    else if (p.level === 'even') say += 'That is about what the current price pays for (' + hrs(p.hours_covered) + ').';
+    else say += 'The current price pays for ' + hrs(p.hours_covered) + ', so it covers the time. Hours alone don’t call for an increase.';
+    h += '<p class="member-say">' + say + '</p>';
+
+    var notes = [];
+    if (p.months < 3) notes.push('Based on very little history, so treat this as an early estimate.');
+    if (p.months > 3 && Math.abs(p.recent_hours - p.hours) >= Math.max(1, p.hours * 0.25)) notes.push('The last 3 months averaged ' + hrs(p.recent_hours) + ' a month, ' + (p.recent_hours < p.hours ? 'lower' : 'higher') + ' than the 12-month figure. Check the trend before changing the price.'.replace('12-month', p.months + '-month'));
+    if (p.work_types.length) notes.push('Most of the time: ' + p.work_types.map(function (w) { return escapeHtml(w.name) + ' (' + hrs(w.hours) + ' a month)'; }).join(', ') + '.');
+    if (p.staff_aug_hours >= 0.1) notes.push('Not included: ' + hrs(p.staff_aug_hours) + ' a month of Staff Augmentation, which is sold on its own line.');
+    notes.push('Worked out like the PeopleFirst quote tool: agreement hours at $' + p.rate + ' an hour' + (p.phones ? ', plus $8 for each of ' + p.phones + ' managed phone' + (p.phones === 1 ? '' : 's') : '') + ', divided by members. Software and hardware are billed separately.');
+    return h + '<ul class="member-notes">' + notes.map(function (n) { return '<li>' + n + '</li>'; }).join('') + '</ul></div>';
   }
 
   function financeRecapPanelHtml() {
@@ -8256,7 +8308,12 @@
     if (missing > 0) notes.push('Up to ' + financeRecapValue(missing, 'hours') + ' hours have no employee cost from ConnectWise, so cost is understated and profit overstated.');
     if (notes.length) h += '<div class="recap-note">' + notes.join('<br>') + '</div>';
     h += financeRecapTableHtml('Billing', FINANCE_RECAP_ROWS, d.recap.periods, d.recap.billing);
-    h += financeRecapTableHtml('Agreements', FINANCE_RECAP_AGREEMENT_ROWS, d.recap.periods, d.recap.agreements, true);
+    var corrected = Object.keys(d.recap.actual).some(function (k) { return d.recap.actual[k].revenue || d.recap.actual[k].cost; });
+    h += financeRecapTableHtml('Agreements', FINANCE_RECAP_AGREEMENT_ROWS, d.recap.periods, d.recap.agreements, !corrected);
+    if (corrected) {
+      h += financeRecapTableHtml('Agreements, corrected', FINANCE_RECAP_ACTUAL_ROWS, d.recap.periods, d.recap.actual, true) +
+        '<div class="activity-card-sub">The Agreement Profit gauges use the corrected figures. Time on the agreement costs $90 an hour. The labor cost on the PeopleFirst member and staffing (CBT-R) lines is left out, because that time is already counted. Agreement charges paid from a down payment count as revenue.</div>';
+    }
     return h + '<div class="activity-card-sub">Last synced ' + escapeHtml(fmtTimestamp(d.sync.last_synced_at)) + '. Refreshes nightly.</div></div>';
   }
 

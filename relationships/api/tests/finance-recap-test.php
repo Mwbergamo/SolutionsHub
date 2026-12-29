@@ -105,5 +105,62 @@ check('failed jobs are retried', finance_recap_sync_start($pdo, false, $today), 
 $runAll();
 check('deleted entry disappears', finance_recap_build($pdo, 5, $today)['billing']['mtd']['total_hours'], 7.5);
 
+// ---- PeopleFirst member pricing
+$rel = new PDO('sqlite::memory:');
+$rel->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+$rel->exec('CREATE TABLE customers (id INTEGER, is_peoplefirst INTEGER); CREATE TABLE cw_sync_queue (agreement_id INTEGER, start_date TEXT);
+    CREATE TABLE customer_services (customer_id INTEGER, cw_agreement_id INTEGER, product_identifier TEXT, qty REAL, unit_price REAL)');
+$rel->exec("INSERT INTO customers VALUES (1, 1), (2, 0), (3, 1), (4, 1), (5, 1), (6, 1);
+    INSERT INTO cw_sync_queue VALUES (70, '2024-05-10'), (80, '2026-10-15'), (90, '2026-12-01'), (95, '2025-01-01');
+    INSERT INTO customer_services VALUES (1, 70, 'CBT-PF-MEMBER', 10, 90), (1, 70, 'CBT-MS-TM-MDM', 5, 0), (1, 70, 'SENT-ONE-CTRL', 12, 4), (3, 80, 'CBT-PF-MEMBER', 4, 150), (4, 90, 'CBT-PF-MEMBER', 4, 150), (6, 95, 'CBT-PF-MEMBER', 4, NULL)");
+$f = new PDO('sqlite::memory:');
+$f->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+finance_recap_migrate($f);
+$put = $f->prepare('INSERT INTO time_entries (month, entry_date, cw_company_id, status, billable_option, actual_hours, wip_hours, hourly_cost, agreement_id, work_type) VALUES (?, ?, 5, ?, ?, ?, ?, ?, ?, ?)');
+$t = static fn (string $m, float $h, int $agr = 70, string $type = 'Remote Support', string $st = 'billedagreement', string $b = 'billable', ?float $c = 60.0) => $put->execute([$m, "$m-05", $st, $b, $h, $h, $c, $agr, $type]);
+foreach (finance_recap_months($today) as $m) { $f->exec("INSERT INTO sync_jobs (month, part, status, synced_at) VALUES ('$m', 'time', 'done', '2026-12-28')"); }
+for ($i = 1; $i <= 11; $i++) { $t(sprintf('2026-%02d', $i), 6); }
+$t('2025-12', 6); $t('2026-11', 12, 70, 'On-Site');
+$t('2025-11', 500); $t('2026-12', 500); $t('2026-05', 500, 71);                       // too old, this month, another agreement
+$t('2026-05', 24, 70, 'Staff Augmentation'); $t('2026-05', 12, 70, 'Travel', 'billedagreement', 'nocharge'); $t('2026-05', 9, 70, 'Travel', 'billed');
+$p = finance_recap_member_pricing($f, $rel, 1, $today);
+check('member pricing: hours, what the price pays for', [$p['status'], $p['level'], $p['months'], $p['hours'], $p['hours_covered']], ['ok', 'under', 12, 7.0, 4.8]); // 84h / 12; (900 - 40) / 180
+check('member pricing: quote tool math on real hours', [$p['price'], $p['price_from_hours'], $p['monthly_change'], $p['cost_per_member']], [90.0, 130.0, 400.0, 63.0]); // (7 x 180 + 40) / 10; 7 x 90 / 10
+check('member pricing: profit with time at $90 an hour', $p['profit'], 30.0); // 900 a month against 7h x $90
+check('member pricing: left-out time and the trend', [$p['staff_aug_hours'], $p['recent_hours'], $p['work_types'][0]], [2.0, 10.0, ['name' => 'Remote Support', 'hours' => 6.0]]);
+check('not PeopleFirst', finance_recap_member_pricing($f, $rel, 2, $today), null);
+$t('2026-10', 50, 80); $t('2026-11', 1, 80);
+$p = finance_recap_member_pricing($f, $rel, 3, $today);
+check('mid-month start: only full months count', [$p['months'], $p['hours'], $p['level']], [1, 1.0, 'covered']);
+check('statuses with no numbers', [finance_recap_member_pricing($f, $rel, 4, $today)['status'], finance_recap_member_pricing($f, $rel, 5, $today)['status'], finance_recap_member_pricing($f, $rel, 6, $today)['status']], ['no_history', 'no_members', 'not_synced']);
+$f->exec("UPDATE sync_jobs SET synced_at = NULL WHERE month = '2026-04'");
+check('a missing month of time blocks the average', finance_recap_member_pricing($f, $rel, 1, $today)['status'], 'time_missing');
+
+// ---- Forecasted labor and prepayments
+$f->exec("INSERT INTO invoices (id, month, invoice_date, cw_company_id, type, apply_to_type, total, subtotal) VALUES
+    (1, '2026-10', '2026-10-01', 40, 'agreement', 'agreement', 1200, 1200), (2, '2025-12', '2025-12-01', 41, 'downpayment', '', 5000, 5000),
+    (3, '2026-10', '2026-10-01', 41, 'agreement', 'agreement', 0, 0), (4, '2026-10', '2026-10-01', 42, 'agreement', 'agreement', 0, 0)");
+$line = $f->prepare('INSERT INTO products (invoice_id, quantity, unit_price, unit_cost, ext_cost, part) VALUES (?, ?, ?, ?, ?, ?)');
+foreach ([[1, 10, 100, 80, 800, 'CBT-PF-MEMBER'], [1, 1, 200, 150, 150, 'PE-T125'], [3, 10, 100, 50, 500, 'SE-FM-USER'], [3, 4, 100, 86.625, 346.5, 'CBT-R'], [4, 10, 100, 50, 500, 'PE-T125']] as $l) { $line->execute($l); }
+$f->exec("INSERT INTO time_entries (month, entry_date, cw_company_id, status, billable_option, actual_hours, wip_hours, hourly_cost, agreement_id) VALUES ('2026-10', '2026-10-05', 40, 'billedagreement', 'billable', 5, 5, 60, 9)");
+$r = finance_recap_build($f, 40, $today);
+check('forecast labor: ConnectWise row untouched, corrected row without it', [$r['agreements']['ytd']['cost'], $r['agreements']['ytd']['margin'], $r['actual']['ytd']], [1250.0, -4.17, ['prepaid' => 0.0, 'revenue' => 1200.0, 'labor' => 450.0, 'other_cost' => 150.0, 'cost' => 600.0, 'gross_profit' => 600.0, 'margin' => 50.0]]);
+check('forecast labor alone never raises a loss alert', finance_recap_alerts($f, 40, false, $today), null);
+$r = finance_recap_build($f, 41, $today);
+check('prepaid agreement earns its lines', [$r['agreements']['ytd']['revenue'], $r['actual']['ytd']['revenue'], $r['actual']['ytd']['margin']], [0.0, 1400.0, 100.0]);
+$f->exec("INSERT INTO time_entries (month, entry_date, cw_company_id, status, billable_option, actual_hours, wip_hours, hourly_cost, agreement_id) VALUES ('2026-10', '2026-10-05', 41, 'billedagreement', 'billable', 2, 2, NULL, 9)");
+check('time with no ConnectWise cost still costs \$90 an hour', finance_recap_build($f, 41, $today)['actual']['ytd']['cost'], 180.0);
+check('a $0 invoice with no down payment is not a prepayment', finance_recap_build($f, 42, $today)['actual']['ytd']['revenue'], 0.0);
+
+// ---- Upgrading a cache from before part numbers
+$old = new PDO('sqlite::memory:');
+$old->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+finance_recap_migrate($old);
+$old->exec("ALTER TABLE products DROP COLUMN part; INSERT INTO products (id, invoice_id) VALUES (1, 1);
+    INSERT INTO sync_jobs (month, part, status, synced_at) VALUES ('2026-11', 'billing', 'done', datetime('now')), ('2026-11', 'time', 'done', datetime('now'))");
+finance_recap_migrate($old);
+finance_recap_migrate($old);
+check('upgrade keeps rows, re-pulls invoices only, alerts keep running', [(int) $old->query('SELECT COUNT(*) FROM products')->fetchColumn(), $old->query('SELECT part, status FROM sync_jobs ORDER BY part')->fetchAll(PDO::FETCH_KEY_PAIR), finance_recap_alerts_blocked($old)], [1, ['billing' => 'pending', 'time' => 'done'], null]);
+
 echo $fails ? "\n$fails FAILED\n" : "\nALL PASSED\n";
 exit($fails ? 1 : 0);

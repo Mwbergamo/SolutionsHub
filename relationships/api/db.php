@@ -223,6 +223,8 @@ function relationships_migrate(PDO $pdo): void
     // added 2026-12-07 for the Cross-Sell Report's Managed IT recommendations, whose rules key on
     // part numbers (cross-sell-recs-core.php). Filled by the agreement sync; NULL until it next runs.
     relationships_add_column_if_missing($pdo, 'customer_services', 'product_identifier', 'TEXT');
+    // The addition's price per unit, for PeopleFirst Member Pricing (finance-recap-core.php, 2026-12-29).
+    relationships_add_column_if_missing($pdo, 'customer_services', 'unit_price', 'REAL');
 
     // Queue of ConnectWise agreements to (re)sync -- populated wholesale by
     // relationships_cw_sync_start(), drained in bounded batches by
@@ -244,6 +246,7 @@ function relationships_migrate(PDO $pdo): void
     SQL);
     $pdo->exec('CREATE INDEX IF NOT EXISTS idx_cw_sync_queue_status ON cw_sync_queue(status)');
     relationships_add_column_if_missing($pdo, 'cw_sync_queue', 'agreement_name', "TEXT NOT NULL DEFAULT ''");
+    relationships_add_column_if_missing($pdo, 'cw_sync_queue', 'start_date', 'TEXT');
 
     // Small key/value table for sync run bookkeeping (started_at of the
     // current/most recent run, etc.) -- avoids a dedicated single-row table.

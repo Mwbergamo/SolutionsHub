@@ -4080,3 +4080,18 @@ table.top-clients-table tr:first-child td { font-weight: 600; }
 .recap-none { color: #6B7387; }
 .recap-panel { margin-top: 20px; }
 .recap-title { display: flex; align-items: center; gap: 12px; }
+
+/* PeopleFirst Member Pricing card (2026-12-29) */
+.member-pricing { margin-top: 20px; }
+.member-prices { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; margin-top: 14px; }
+.member-price.recap-red .activity-card-value { color: #B42318; }
+.member-price.recap-green .activity-card-value { color: #4F6F0C; }
+.member-bars { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px 12px; margin-top: 18px; font-size: 13px; color: #3F475C; }
+.member-bar { height: 12px; border-radius: 6px; background: #EDF0F5; overflow: hidden; }
+.member-bar span { display: block; height: 100%; border-radius: 6px; }
+.member-bar .paid { background: #4D7BD6; }
+.member-bar .used { background: #9DC22C; }
+.member-bar .over { background: #D9463A; }
+.member-bar-value { font-weight: 700; color: #1A2238; font-variant-numeric: tabular-nums; }
+.member-say { margin: 16px 0 0; font-size: 14px; line-height: 1.5; color: #1A2238; }
+.member-notes { margin: 10px 0 0; padding-left: 18px; font-size: 12.5px; line-height: 1.55; color: #5A6275; }
