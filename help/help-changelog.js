@@ -3,6 +3,7 @@
  * Fields: date (YYYY-MM-DD), title, text (1-2 sentences), articles [article ids to link].
  */
 window.HELP_CHANGELOG = [
+  { date: '2026-12-29', title: 'Open a ticket from a computer', text: 'Click a computer in a customer\'s Computers list for two actions: Remove Device Notice and Check-in Needed. Each opens a ConnectWise service ticket on Professional Services - RIC with the subject filled in.', articles: ['rel-computers'] },
   { date: '2026-12-29', title: 'Agreement Profit: labor counted once', text: 'ConnectWise counts PeopleFirst and staffing labor twice: in the cost of the line, and again as time worked. The Agreement Profit gauges and the Daily Digest loss alerts now count only time worked, at $90 an hour, and count agreements paid up front with a down payment. The full recap still shows ConnectWise\'s own figures, with the corrected ones below.', articles: [] },
   { date: '2026-12-29', title: 'PeopleFirst Member Pricing', text: 'Each PeopleFirst customer now shows what the per-member price should be for the agreement hours we actually spend, next to the current price and the profit it makes against our 50% goal. Client Coordinators, territory managers and Client Finance can see it.', articles: ['rel-member-pricing'] },
   { date: '2026-12-28', title: 'Simpler customer list', text: 'The client list now shows just the customer\'s name, billing trend and tickets this year. The Opportunity/Risk column and the Opportunity/Risk Report card are gone.', articles: ['rel-customer-list'] },

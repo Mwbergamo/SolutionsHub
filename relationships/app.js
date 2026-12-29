@@ -4674,7 +4674,7 @@
     // read it here before the swap and put it back after. This is a
     // safety net for any render() while that list is scrolled.
     var overviewScroll = captureOverviewListScroll();
-    root.innerHTML = topbarHtml() + '<div class="main">' + mainHtml() + '</div>' + todoCalModalHtml() + briefingModalHtml();
+    root.innerHTML = topbarHtml() + '<div class="main">' + mainHtml() + '</div>' + todoCalModalHtml() + briefingModalHtml() + deviceTicketModalHtml();
     bindEvents();
     // Re-render the "Add to Favorites" star button(s) (favorites.js, added
     // 2026-10-15) -- root.innerHTML just wiped out whatever it rendered
@@ -8066,6 +8066,139 @@
     state.automateError = null;
     state.automateOpen = false;
     state.automateShowAll = false;
+    state.deviceMenuId = null;
+    state.deviceTicket = null;
+  }
+
+  // ---- Computer actions (2026-12-29) ---------------------------------------
+  // Clicking a computer opens a menu; each action opens a pop-over that files a ConnectWise service ticket
+  // on Professional Services - RIC (api/device-tickets.php). The server builds the subject for real; the
+  // one shown here is the same format.
+  var DEVICE_ACTIONS = {
+    remove: {
+      label: 'Remove Device Notice', text: '', hint: 'Optional: why it’s being removed, or anything the engineer should know.',
+      subject: function (name) { return 'Device Removal - ' + name + ' - Requested ' + new Date().toLocaleDateString('en-US', { timeZone: 'America/New_York' }); }
+    },
+    checkin: {
+      label: 'Check-in Needed', hint: '',
+      text: 'This device is known to be still on contract but shows offline. Please contact the customer to determine if the agent needs to be re-installed or removed',
+      subject: function (name) { return 'Requires Attention - ' + name + ' - Please contact customer'; }
+    }
+  };
+
+  function deviceMenuHtml(c) {
+    if (state.deviceMenuId !== c.id) return '';
+    return '<div class="device-menu" role="menu" aria-label="Actions for ' + escapeHtml(c.name) + '">' + Object.keys(DEVICE_ACTIONS).map(function (k) {
+      return '<button type="button" role="menuitem" data-action="device-ticket-open" data-type="' + k + '" data-id="' + c.id + '">' + DEVICE_ACTIONS[k].label + '</button>';
+    }).join('') + '</div>';
+  }
+
+  function openDeviceTicket(type, computerId) {
+    var c = ((state.automate && state.automate.computers) || []).filter(function (x) { return x.id === computerId; })[0];
+    if (!c || !DEVICE_ACTIONS[type]) return;
+    var t = { type: type, computer: c, loading: true, loadError: null, contacts: [], existing: [], contactId: '', description: DEVICE_ACTIONS[type].text, email: false, busy: false, error: null, result: null };
+    state.deviceMenuId = null;
+    state.deviceTicket = t;
+    render();
+    var box = document.getElementById('deviceTicketDescription');
+    if (box) box.focus();
+    apiGet('api/device-tickets.php?action=form&customer_id=' + encodeURIComponent(state.selectedCustomer.customer.id) + '&computer=' + encodeURIComponent(c.name)).then(function (r) {
+      if (!r.data || !r.data.ok) throw new Error((r.data && r.data.error) || '');
+      t.contacts = r.data.contacts;
+      t.existing = r.data.existing;
+      t.contactId = r.data.default_contact_id ? String(r.data.default_contact_id) : '';
+    }).catch(function (e) {
+      t.loadError = (e && e.message) || 'Couldn’t load this customer’s contacts.';
+    }).then(function () {
+      t.loading = false;
+      if (state.deviceTicket === t) renderDeviceTicket();
+    });
+  }
+
+  // render() rebuilds the page, so put the cursor back if someone was typing.
+  function renderDeviceTicket() {
+    var a = document.activeElement;
+    var at = a && a.id === 'deviceTicketDescription' ? [a.selectionStart, a.selectionEnd] : null;
+    render();
+    var box = at && document.getElementById('deviceTicketDescription');
+    if (box) { box.focus(); box.setSelectionRange(at[0], at[1]); }
+  }
+
+  function closeDeviceTicket() {
+    if (!state.deviceTicket || state.deviceTicket.busy) return;
+    state.deviceTicket = null;
+    render();
+  }
+
+  function submitDeviceTicket() {
+    var t = state.deviceTicket;
+    if (!t || t.busy || t.loading) return;
+    if (t.type === 'checkin' && !t.description.trim()) { t.error = 'Add a description.'; render(); return; }
+    t.busy = true;
+    t.error = null;
+    render();
+    var c = t.computer;
+    apiPost('api/device-tickets.php?action=create', {
+      customer_id: state.selectedCustomer.customer.id, type: t.type, contact_id: t.contactId ? Number(t.contactId) : null, description: t.description, email_contact: t.email,
+      device: { name: c.name, os: c.os, serial: c.serial, status: c.status, last_contact: c.last_contact ? automateWhen(c.last_contact) : '', last_user: c.last_user }
+    }).then(function (r) {
+      if (r.data && r.data.ok) t.result = r.data;
+      else t.error = (r.data && r.data.error) || 'The ticket wasn’t created.';
+    }).catch(function () {
+      t.error = 'The connection dropped before ConnectWise confirmed. Check the board for the ticket before trying again.';
+    }).then(function () {
+      t.busy = false;
+      if (state.deviceTicket === t) render();
+    });
+  }
+
+  function onDeviceTicketInput(e) {
+    var t = state.deviceTicket;
+    if (!t || !e.target.id) return;
+    if (e.target.id === 'deviceTicketDescription') t.description = e.target.value;
+    if (e.target.id === 'deviceTicketEmail') t.email = e.target.checked;
+    if (e.target.id === 'deviceTicketContact' && e.type === 'change') {
+      t.contactId = e.target.value;
+      if (!t.contactId) t.email = false;
+      render();
+      document.getElementById('deviceTicketContact').focus();
+    }
+  }
+
+  function deviceTicketModalHtml() {
+    var t = state.deviceTicket;
+    if (!t || !state.selectedCustomer) return '';
+    var a = DEVICE_ACTIONS[t.type];
+    var off = t.busy ? ' disabled' : '';
+    var h = '<div class="todo-cal-modal-backdrop"><div class="todo-cal-modal device-ticket" role="dialog" aria-modal="true" aria-label="' + a.label + '">' +
+      '<div class="todo-cal-modal-desc">' + a.label + '</div>' +
+      '<div class="todo-cal-modal-meta">' + escapeHtml(state.selectedCustomer.customer.name) + ' · ' + escapeHtml(t.computer.name) + '</div>';
+    if (t.result) {
+      return h + '<div class="todo-cal-modal-done">Ticket #' + t.result.ticket_id + ' is open in ConnectWise</div><div class="device-ticket-subject">' + escapeHtml(t.result.summary) + '</div>' +
+        '<div class="device-ticket-actions"><a class="vendor-field-btn secondary" href="' + escapeHtml(t.result.ticket_url) + '" target="_blank" rel="noopener">Open in ConnectWise ↗</a>' +
+        '<button type="button" class="vendor-field-btn primary" data-action="device-ticket-close">Done</button></div></div></div>';
+    }
+    if (t.existing.length) {
+      h += '<div class="device-ticket-warn">Already open for this computer: ' + t.existing.map(function (x) { return '#' + x.id + ' ' + escapeHtml(x.summary) + (x.status ? ' (' + escapeHtml(x.status) + ')' : ''); }).join('; ') + '</div>';
+    }
+    if (t.type === 'checkin' && String(t.computer.status).toLowerCase() === 'online') h += '<div class="device-ticket-warn">This computer is online right now, but the description says it’s offline.</div>';
+    var contact = t.contacts.filter(function (x) { return String(x.id) === t.contactId; })[0];
+    h += '<div class="device-ticket-label">Subject</div><div class="device-ticket-subject">' + escapeHtml(a.subject(t.computer.name)) + '</div>' +
+      '<div class="device-ticket-label">Board and status</div><div>Professional Services - RIC, New</div>' +
+      '<label class="device-ticket-label" for="deviceTicketContact">Contact</label>' +
+      '<select id="deviceTicketContact" class="device-ticket-field"' + (t.loading || t.busy ? ' disabled' : '') + '>' +
+        '<option value="">' + (t.loading ? 'Loading contacts…' : 'No contact') + '</option>' +
+        t.contacts.map(function (x) { return '<option value="' + x.id + '"' + (String(x.id) === t.contactId ? ' selected' : '') + '>' + escapeHtml(x.name) + '</option>'; }).join('') + '</select>' +
+      (t.loadError ? '<div class="vendor-field-error">' + escapeHtml(t.loadError) + ' You can still open the ticket without one.</div>' : '') +
+      (contact ? '<div class="device-ticket-hint">' + escapeHtml([contact.phone, contact.email].filter(Boolean).join(' · ') || 'No phone or email in ConnectWise') + '</div>' +
+        '<label class="device-ticket-check"><input type="checkbox" id="deviceTicketEmail"' + (t.email ? ' checked' : '') + off + '> Let ConnectWise email this contact about the ticket</label>' : '') +
+      '<label class="device-ticket-label" for="deviceTicketDescription">Initial description</label>' +
+      '<textarea id="deviceTicketDescription" class="device-ticket-field" rows="4" maxlength="4000" placeholder="' + a.hint + '"' + off + '>' + escapeHtml(t.description) + '</textarea>' +
+      '<div class="device-ticket-hint">Your name and the computer’s details are added as an internal note.</div>' +
+      (t.error ? '<div class="error-banner">' + escapeHtml(t.error) + '</div>' : '') +
+      '<div class="device-ticket-actions"><button type="button" class="vendor-field-btn secondary" data-action="device-ticket-close"' + off + '>Cancel</button>' +
+      '<button type="button" class="vendor-field-btn primary" data-action="device-ticket-submit"' + (t.busy || t.loading ? ' disabled' : '') + '>' + (t.busy ? 'Opening ticket…' : 'Open ticket') + '</button></div>';
+    return h + '</div></div>';
   }
 
   // ---- Active Services card (links out to clients.codebluetechnology.com) ----
@@ -8372,12 +8505,12 @@
     h += '<div class="solutions-list"><div class="automate-row automate-head"><div>Computer</div><div>OS</div><div>Status</div><div>Last contact</div><div>Last user</div></div>';
     list.forEach(function (c) {
       var on = String(c.status).toLowerCase() === 'online';
-      h += '<div class="automate-row">' +
-        '<div class="automate-name" title="' + escapeHtml(c.serial ? 'Serial ' + c.serial : '') + '">' + escapeHtml(c.name) + (c.reboot_needed ? ' <span class="automate-warn" title="Windows is waiting on a restart">↻</span>' : '') + '</div>' +
+      h += '<div class="automate-row automate-device' + (state.deviceMenuId === c.id ? ' open' : '') + '" data-action="device-menu" data-id="' + c.id + '">' +
+        '<div class="automate-name" title="' + escapeHtml(c.serial ? 'Serial ' + c.serial : '') + '"><button type="button" class="device-name-btn" aria-haspopup="menu" aria-expanded="' + (state.deviceMenuId === c.id) + '">' + escapeHtml(c.name) + ' <span aria-hidden="true">▾</span></button>' + (c.reboot_needed ? ' <span class="automate-warn" title="Windows is waiting on a restart">↻</span>' : '') + '</div>' +
         '<div>' + escapeHtml(c.os || '-') + '</div>' +
         '<div><span class="automate-dot ' + (on ? 'on' : 'off') + '"></span>' + escapeHtml(c.status || '-') + '</div>' +
         '<div>' + escapeHtml(automateWhen(c.last_contact)) + '</div>' +
-        '<div>' + escapeHtml(c.last_user || '-') + '</div>' +
+        '<div>' + escapeHtml(c.last_user || '-') + '</div>' + deviceMenuHtml(c) +
       '</div>';
     });
     h += '</div>';
@@ -11337,6 +11470,18 @@
     } else if (action === 'automate-toggle') {
       state.automateOpen = !state.automateOpen;
       render();
+    } else if (action === 'device-menu') {
+      var deviceId = Number(el.getAttribute('data-id'));
+      state.deviceMenuId = state.deviceMenuId === deviceId ? null : deviceId;
+      render();
+      var deviceBtn = document.querySelector('.automate-device[data-id="' + deviceId + '"] .device-name-btn');
+      if (deviceBtn) deviceBtn.focus({ preventScroll: true });
+    } else if (action === 'device-ticket-open') {
+      openDeviceTicket(el.getAttribute('data-type'), Number(el.getAttribute('data-id')));
+    } else if (action === 'device-ticket-close') {
+      closeDeviceTicket();
+    } else if (action === 'device-ticket-submit') {
+      submitDeviceTicket();
     } else if (action === 'automate-showall') {
       state.automateShowAll = !state.automateShowAll;
       render();
@@ -11436,6 +11581,10 @@
   // Close the search dropdown on an outside click, without a rebind loop.
   function onDocumentClick(e) {
     var changed = false;
+    if (state.deviceMenuId != null && !e.target.closest('.automate-device')) {
+      state.deviceMenuId = null;
+      changed = true;
+    }
     if (state.resultsOpen && !e.target.closest('.search-wrap')) {
       state.resultsOpen = false;
       changed = true;
@@ -11478,6 +11627,13 @@
   root.addEventListener('change', onProjectKickoffInputChange);
   root.addEventListener('input', onProjectNoteTextareaInput);
   document.addEventListener('click', onDocumentClick);
+  root.addEventListener('input', onDeviceTicketInput);
+  root.addEventListener('change', onDeviceTicketInput);
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    if (state.deviceTicket) closeDeviceTicket();
+    else if (state.deviceMenuId != null) { state.deviceMenuId = null; render(); }
+  });
 
   boot();
 })();

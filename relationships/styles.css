@@ -4095,3 +4095,24 @@ table.top-clients-table tr:first-child td { font-weight: 600; }
 .member-bar-value { font-weight: 700; color: #1A2238; font-variant-numeric: tabular-nums; }
 .member-say { margin: 16px 0 0; font-size: 14px; line-height: 1.5; color: #1A2238; }
 .member-notes { margin: 10px 0 0; padding-left: 18px; font-size: 12.5px; line-height: 1.55; color: #5A6275; }
+
+/* Computer actions menu and ticket pop-over (2026-12-29) */
+.automate-device { position: relative; cursor: pointer; }
+.automate-device:hover, .automate-device.open { background: #F3F6FC; }
+.device-name-btn { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+.device-name-btn span { color: #5A6275; font-size: 10px; }
+.automate-row > .device-menu { position: absolute; top: calc(100% - 2px); left: 0; z-index: 20; min-width: 210px; overflow: visible; background: #FFFFFF; border: 1px solid #D6DCE7; border-radius: 10px; padding: 5px; box-shadow: 0 10px 28px rgba(12, 18, 32, .18); }
+.device-menu button { display: block; width: 100%; text-align: left; font: inherit; font-weight: 600; color: #1A2238; background: none; border: 0; border-radius: 7px; padding: 9px 11px; cursor: pointer; }
+.device-menu button:hover, .device-menu button:focus-visible { background: #E6EDFB; color: #2F5BB8; }
+.todo-cal-modal-backdrop:has(> .device-ticket) { overflow-y: auto; padding-top: 6vh; }
+.device-ticket { max-width: 540px; font-size: 13.5px; color: #1A2238; }
+.device-ticket-label { display: block; margin: 14px 0 4px; font-size: 12px; font-weight: 700; color: #5A6275; }
+.device-ticket-subject { font-weight: 600; overflow-wrap: anywhere; }
+.device-ticket-field { width: 100%; box-sizing: border-box; font: inherit; color: #1A2238; background: #FFFFFF; border: 1px solid #B6BECD; border-radius: 8px; padding: 9px 10px; }
+textarea.device-ticket-field { resize: vertical; line-height: 1.5; }
+.device-ticket-hint { margin-top: 5px; font-size: 12px; color: #5A6275; }
+.device-ticket-check { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 13px; }
+.device-ticket-warn { margin-bottom: 8px; padding: 9px 11px; font-size: 12.5px; line-height: 1.45; color: #7D5E0F; background: oklch(0.78 0.15 85 / 0.16); border-radius: 8px; overflow-wrap: anywhere; }
+.device-ticket .error-banner { margin: 12px 0 0; }
+.device-ticket-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.device-ticket-actions .vendor-field-btn { font-size: 13px; padding: 8px 16px; text-decoration: none; }
