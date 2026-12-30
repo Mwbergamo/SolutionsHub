@@ -757,6 +757,7 @@
 
     var html = '<div class="mk-topbar">';
     html += '<div class="mk-topbar-left"><div><div class="mk-brand">Marketing</div><div class="mk-brand-sub">CodeBlue Technology</div></div></div>';
+    html += '<nav class="mk-app-tabs" aria-label="Marketing"><a class="on" href="./" aria-current="page">Files</a><a href="studio/">Design Studio</a></nav>';
     html += '<div class="mk-topbar-search"><input type="text" class="mk-input" id="mk-search-input" placeholder="Search all files by name…" value="' + esc(state.searchQuery) + '" autocomplete="off"></div>';
     html += '<div class="mk-topbar-right">';
     html += '<button type="button" class="mk-btn" data-action="open-history-lookup">Send History</button>';

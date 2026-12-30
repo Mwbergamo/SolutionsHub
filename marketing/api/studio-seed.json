@@ -1,0 +1,455 @@
+[
+ {
+  "key": "w-tag",
+  "type": "wording",
+  "pillar": "general",
+  "title": "Tagline",
+  "short": "When your business depends on IT",
+  "body": "",
+  "bullets": []
+ },
+ {
+  "key": "w-tagp",
+  "type": "wording",
+  "pillar": "general",
+  "title": "PeopleFirst tagline",
+  "short": "When your People Depend on IT",
+  "body": "",
+  "bullets": []
+ },
+ {
+  "key": "w-about",
+  "type": "wording",
+  "pillar": "general",
+  "title": "About CodeBlue",
+  "short": "CodeBlue Technology serves businesses across IT Services, Data Center Services, Premise Security, Data Cabling, and Voice over IP.",
+  "body": "CodeBlue Technology is a technology solutions provider serving businesses across five service areas: IT Services, Data Center Services, Premise Security, Data Cabling, and Voice over IP.",
+  "bullets": []
+ },
+ {
+  "key": "w-five",
+  "type": "wording",
+  "pillar": "general",
+  "title": "Five service areas",
+  "short": "One team for everything your business runs on.",
+  "body": "",
+  "bullets": [
+   "IT Services",
+   "Data Center Services",
+   "Premise Security",
+   "Data Cabling",
+   "Voice over IP"
+  ]
+ },
+ {
+  "key": "w-reseller",
+  "type": "wording",
+  "pillar": "general",
+  "title": "Equipment and procurement",
+  "short": "CodeBlue is an authorized reseller of all major PC and equipment brands.",
+  "body": "CodeBlue is an authorized reseller of all major PC and equipment brands. We handle procurement at competitive pricing and prep hardware before it arrives on site.",
+  "bullets": []
+ },
+ {
+  "key": "w-support",
+  "type": "wording",
+  "pillar": "general",
+  "title": "How to reach support",
+  "short": "Call (804) 521-7660 or email Service@codebluetechnology.com.",
+  "body": "Call (804) 521-7660 or email Service@codebluetechnology.com. Both create a tracked case with status updates until resolution.",
+  "bullets": []
+ },
+ {
+  "key": "w-walkin",
+  "type": "wording",
+  "pillar": "general",
+  "title": "Walk-in counter",
+  "short": "Walk-in counter support is available at our office.",
+  "body": "",
+  "bullets": []
+ },
+ {
+  "key": "w-address",
+  "type": "wording",
+  "pillar": "general",
+  "title": "Contact block",
+  "short": "(804) 521-7660  |  codebluetechnology.com",
+  "body": "(804) 521-7660\nService@codebluetechnology.com\ncodebluetechnology.com\n9204 Center Oak Court\nMechanicsville, VA 23116",
+  "bullets": []
+ },
+ {
+  "key": "w-cta-call",
+  "type": "wording",
+  "pillar": "general",
+  "title": "Call to action: talk",
+  "short": "Talk with our team: (804) 521-7660",
+  "body": "",
+  "bullets": []
+ },
+ {
+  "key": "w-cta-web",
+  "type": "wording",
+  "pillar": "general",
+  "title": "Call to action: web",
+  "short": "Learn more at codebluetechnology.com",
+  "body": "",
+  "bullets": []
+ },
+ {
+  "key": "w-ticket",
+  "type": "wording",
+  "pillar": "it",
+  "title": "You are not a ticket number",
+  "short": "You’re not a ticket number.",
+  "body": "You’re not a ticket number, and your IT shouldn’t treat you like one.",
+  "bullets": []
+ },
+ {
+  "key": "w-pf-intro",
+  "type": "wording",
+  "pillar": "it",
+  "title": "PeopleFirst introduction",
+  "short": "PeopleFirst takes care of your team, no matter the nature of the issue.",
+  "body": "CodeBlue’s PeopleFirst support program takes care of your team, no matter the nature of the issue. Technology is in most of the things we touch throughout a workday, and our program lends support to the issues that affect production the most.",
+  "bullets": []
+ },
+ {
+  "key": "w-pf-plan",
+  "type": "wording",
+  "pillar": "it",
+  "title": "PeopleFirst: what the plan includes",
+  "short": "Maintenance, support and service for all areas of your business.",
+  "body": "The plan includes maintenance, support and service to all areas of your business.",
+  "bullets": [
+   "Hardware and software support",
+   "Managed security oversight and remediation",
+   "Quarterly risk reporting",
+   "Budget planning for aging assets",
+   "License review and renewals",
+   "Vendor support",
+   "After-hours and on-call service",
+   "A dedicated account manager"
+  ]
+ },
+ {
+  "key": "w-remote",
+  "type": "wording",
+  "pillar": "it",
+  "title": "Remote support",
+  "short": "Our technicians can reach you where you are, when you’re ready.",
+  "body": "For quick-turnaround issues, remote support is a great tool. Our technicians can reach you where you are, when you’re ready. Email, call or chat with our support staff from wherever you need.",
+  "bullets": []
+ },
+ {
+  "key": "w-onsite",
+  "type": "wording",
+  "pillar": "it",
+  "title": "On-site support",
+  "short": "A critical part of solving technical challenges is being in the environment.",
+  "body": "A critical part of solving technical challenges is the ability to be in the environment. CodeBlue’s approach to resolution involves a relationship between the requestor and their workflow.",
+  "bullets": []
+ },
+ {
+  "key": "w-patch",
+  "type": "wording",
+  "pillar": "it",
+  "title": "Computer and server maintenance",
+  "short": "Manufacturer-approved patches, applied within a maintenance window.",
+  "body": "CodeBlue monitors each computer and server for required manufacturer-approved software patches and applies them within a maintenance window each day or night.",
+  "bullets": []
+ },
+ {
+  "key": "w-firewallw",
+  "type": "wording",
+  "pillar": "it",
+  "title": "Firewall maintenance",
+  "short": "Monitoring and support for your firewall’s health, updates and maintenance.",
+  "body": "CodeBlue provides monitoring and support to your firewall for health, available updates and manufacturer-recommended maintenance, with annual options for security updates and hardware upgrades.",
+  "bullets": []
+ },
+ {
+  "key": "p-pf",
+  "type": "product",
+  "pillar": "it",
+  "title": "PeopleFirst Support",
+  "short": "Support, security and maintenance for your whole team, priced per person.",
+  "body": "CodeBlue’s PeopleFirst support program covers the people on your team and the technology they use, priced per member per month.",
+  "bullets": [
+   "On-site and remote support",
+   "Computers, servers, phones and tablets",
+   "Managed security",
+   "Dedicated account manager",
+   "Priority support"
+  ]
+ },
+ {
+  "key": "p-managed",
+  "type": "product",
+  "pillar": "it",
+  "title": "Managed IT Services",
+  "short": "Proactive IT management that keeps your business secure and productive.",
+  "body": "Proactive IT management keeps your infrastructure secure and performing while you focus on the business. CodeBlue becomes your dedicated IT department.",
+  "bullets": [
+   "Internal support",
+   "External protection",
+   "Asset tracking and documentation",
+   "Staff onboarding"
+  ]
+ },
+ {
+  "key": "p-cyber",
+  "type": "product",
+  "pillar": "it",
+  "title": "Cyber Security",
+  "short": "Endpoint security, cloud safety and employee training.",
+  "body": "Comprehensive digital threat protection. We start with discovery to find your exposure, build a written security plan, then work through remediation.",
+  "bullets": [
+   "Endpoint protection",
+   "Email and cloud protection",
+   "Security awareness training",
+   "Written security plan, reviewed quarterly"
+  ]
+ },
+ {
+  "key": "p-edr",
+  "type": "product",
+  "pillar": "it",
+  "title": "Endpoint Protection",
+  "short": "Next-gen antivirus and ransomware protection on every computer.",
+  "body": "Next-gen endpoint detection and response, installed directly on each workstation and server to stop viruses and ransomware.",
+  "bullets": []
+ },
+ {
+  "key": "p-aware",
+  "type": "product",
+  "pillar": "it",
+  "title": "Email Protection and Training",
+  "short": "Security awareness training plus spam and file protection for Microsoft 365.",
+  "body": "Security awareness training for your team, paired with spam and file protection for Microsoft 365.",
+  "bullets": []
+ },
+ {
+  "key": "p-backup",
+  "type": "product",
+  "pillar": "it",
+  "title": "Computer and Server Backup",
+  "short": "Image-based backup, retained for 30 days.",
+  "body": "Image-based backup of the full computer or server, retained for 30 days, with encrypted off-site storage available.",
+  "bullets": []
+ },
+ {
+  "key": "p-m365b",
+  "type": "product",
+  "pillar": "it",
+  "title": "Microsoft 365 Backup",
+  "short": "Automated daily backup of Microsoft 365 mailboxes.",
+  "body": "Automated daily backup of Microsoft 365 mailboxes, hosted independently of Microsoft’s own retention policies.",
+  "bullets": []
+ },
+ {
+  "key": "p-risk",
+  "type": "product",
+  "pillar": "it",
+  "title": "Network Threat Analysis",
+  "short": "Automated scanning of every device on your network.",
+  "body": "Automated scanning of every network-connected device for known vulnerabilities, misconfigurations and emerging threats.",
+  "bullets": []
+ },
+ {
+  "key": "p-fw",
+  "type": "product",
+  "pillar": "it",
+  "title": "Provided Firewall",
+  "short": "Firewall hardware, provided and managed by CodeBlue.",
+  "body": "Next-gen firewall hardware provided and managed by CodeBlue, with lifecycle replacement so you never own equipment going end-of-life.",
+  "bullets": [
+   "Hardware included",
+   "Monitored and maintained",
+   "Lifecycle replacement"
+  ]
+ },
+ {
+  "key": "p-haas",
+  "type": "product",
+  "pillar": "it",
+  "title": "Provided Equipment",
+  "short": "Firewalls, cameras and phones as a monthly service.",
+  "body": "Hardware as a service: equipment is monitored and maintained throughout its life, with lifecycle replacement included in the monthly fee.",
+  "bullets": []
+ },
+ {
+  "key": "p-m365",
+  "type": "product",
+  "pillar": "it",
+  "title": "Microsoft 365 Licensing",
+  "short": "One vendor for your licenses and your support.",
+  "body": "Microsoft 365 licenses supplied and billed by CodeBlue, with license counts adjusted as staff come and go.",
+  "bullets": []
+ },
+ {
+  "key": "p-equip",
+  "type": "product",
+  "pillar": "it",
+  "title": "New Computers and Servers",
+  "short": "New equipment, set up and ready to work.",
+  "body": "New computers, servers and networking equipment. We check for defects, set up to best practices, move your data and settings, and install.",
+  "bullets": [
+   "Preparation",
+   "Data and settings migration",
+   "Installation"
+  ]
+ },
+ {
+  "key": "p-pcloud",
+  "type": "product",
+  "pillar": "dc",
+  "title": "Private Cloud Hosting",
+  "short": "Secure, customized server hosting with maintenance built in.",
+  "body": "Managed private cloud infrastructure: secure, customized server hosting with maintenance and updates bundled in.",
+  "bullets": []
+ },
+ {
+  "key": "p-azure",
+  "type": "product",
+  "pillar": "dc",
+  "title": "Public Cloud Hosting",
+  "short": "Managed Microsoft Azure and public cloud services.",
+  "body": "Managed Microsoft Azure and public cloud services, from consultation and integration to security design and cost-effective upkeep.",
+  "bullets": []
+ },
+ {
+  "key": "p-inet",
+  "type": "product",
+  "pillar": "dc",
+  "title": "Internet Connectivity Sourcing",
+  "short": "We find the best bandwidth in your market and negotiate the terms.",
+  "body": "We analyze your needs, assess bandwidth and uptime requirements, review contract value and negotiate the best available terms.",
+  "bullets": []
+ },
+ {
+  "key": "p-colo",
+  "type": "product",
+  "pillar": "dc",
+  "title": "Hardware Hosting",
+  "short": "Rack space with cooling, power, fire suppression and connectivity.",
+  "body": "Physical server rack space with cooling, power, fire suppression and connectivity: a resilient home for infrastructure that has outgrown the office.",
+  "bullets": []
+ },
+ {
+  "key": "p-dr",
+  "type": "product",
+  "pillar": "dc",
+  "title": "Failover and Disaster Recovery",
+  "short": "Cloud-based recovery that minimizes downtime.",
+  "body": "Cloud-based disaster recovery and backup hosting. We assess your recovery objectives, then build a documented plan covering servers, hardware, networking, applications and users.",
+  "bullets": []
+ },
+ {
+  "key": "p-cam",
+  "type": "product",
+  "pillar": "security",
+  "title": "IP Security Camera Systems",
+  "short": "Commercial-grade cameras with professional installation.",
+  "body": "Commercial-grade IP cameras, strategically placed and professionally installed, with storage sized to your camera count and quality.",
+  "bullets": [
+   "Dome, turret and bullet cameras",
+   "On-site recorder",
+   "Professional installation"
+  ]
+ },
+ {
+  "key": "p-acs",
+  "type": "product",
+  "pillar": "security",
+  "title": "Access Control Systems",
+  "short": "Smart door access with card, mobile or biometric credentials.",
+  "body": "Smart door access with biometric, RFID or mobile credentials, unified across every location with detailed entry and exit reporting.",
+  "bullets": []
+ },
+ {
+  "key": "p-cabling",
+  "type": "product",
+  "pillar": "cabling",
+  "title": "Data Cabling for Business",
+  "short": "Professional cabling, terminated and tested on every connection.",
+  "body": "Professional cabling installation: site assessment, best-fit connectivity, and termination and testing on every connection.",
+  "bullets": []
+ },
+ {
+  "key": "p-crepair",
+  "type": "product",
+  "pillar": "cabling",
+  "title": "Cabling Repair",
+  "short": "Precise diagnosis, then professional splicing or replacement.",
+  "body": "Diagnostic testing pinpoints faults precisely. Damaged sections are spliced or replaced based on severity.",
+  "bullets": []
+ },
+ {
+  "key": "p-closet",
+  "type": "product",
+  "pillar": "cabling",
+  "title": "Data Closet Installation",
+  "short": "Planning, power, cooling and security for your data room.",
+  "body": "Design and installation of new or existing data rooms, with storage, power and cooling planned first so the space adapts as your business grows.",
+  "bullets": []
+ },
+ {
+  "key": "p-cdoc",
+  "type": "product",
+  "pillar": "cabling",
+  "title": "Cabling Documentation",
+  "short": "Every run traced, labeled and documented.",
+  "body": "Tone-and-trace cable locating with purpose-made reporting, so your infrastructure is never a mystery.",
+  "bullets": []
+ },
+ {
+  "key": "p-cvoice",
+  "type": "product",
+  "pillar": "voip",
+  "title": "Cloud Voice System",
+  "short": "A cloud phone system for growing teams.",
+  "body": "A cloud-based phone system that works from anywhere, tailored to your team.",
+  "bullets": [
+   "Voicemail to email",
+   "Mobile app",
+   "Call forwarding",
+   "Three-party conferencing"
+  ]
+ },
+ {
+  "key": "p-pvoice",
+  "type": "product",
+  "pillar": "voip",
+  "title": "Premise Voice System",
+  "short": "A phone system on hardware you own, with built-in redundancy.",
+  "body": "Self-hosted voice on hardware you own, with built-in redundancy and automatic failover.",
+  "bullets": []
+ },
+ {
+  "key": "p-sip",
+  "type": "product",
+  "pillar": "voip",
+  "title": "SIP Trunking",
+  "short": "Internet-based voice that replaces traditional phone lines.",
+  "body": "Internet-based voice replaces traditional phone lines, with fraud detection and automatic failover during outages.",
+  "bullets": []
+ },
+ {
+  "key": "p-cc",
+  "type": "product",
+  "pillar": "voip",
+  "title": "Call Center",
+  "short": "Intelligent call routing with real-time supervisor monitoring.",
+  "body": "A cloud-based call center with intelligent call routing and real-time supervisor monitoring.",
+  "bullets": []
+ },
+ {
+  "key": "p-conf",
+  "type": "product",
+  "pillar": "voip",
+  "title": "Conference Room Solutions",
+  "short": "Displays, audio and video, sourced, installed and supported.",
+  "body": "Conference room technology built around how your team meets: displays, audio and video sourced, installed and supported end to end.",
+  "bullets": []
+ }
+]

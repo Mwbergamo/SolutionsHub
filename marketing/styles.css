@@ -29,6 +29,11 @@ a { color: inherit; }
 .mk-back-to-hub { font-size: 12.5px; font-weight: 600; color: #5A6275; text-decoration: none; padding: 8px 14px; border-radius: 999px; border: 1px solid #D6DCE7; }
 .mk-back-to-hub:hover { border-color: #4D7BD6; color: #1A2238; }
 
+/* Files | Design Studio switch (2026-12-30) -- same look as studio/studio.css .g-tabs */
+.mk-app-tabs { display: flex; gap: 4px; background: #E6EAF2; padding: 4px; border-radius: 12px; }
+.mk-app-tabs a { padding: 7px 14px; border-radius: 9px; font-weight: 600; font-size: 13.5px; text-decoration: none; color: #5A6275; }
+.mk-app-tabs a.on { background: #fff; color: #1A2238; box-shadow: 0 1px 3px rgba(31,42,68,.12); }
+
 main.mk-main { padding: 24px 40px 60px; max-width: 1200px; margin: 0 auto; }
 .mk-view-title { font-family: 'Plus Jakarta Sans', sans-serif; font-size: 22px; margin: 0 0 4px; color: #1A2238; }
 .mk-view-sub { font-size: 13px; color: #5A6275; margin-bottom: 16px; line-height: 1.5; }

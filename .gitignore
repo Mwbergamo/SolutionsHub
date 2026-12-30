@@ -99,6 +99,8 @@ Thumbs.db
 /marketing/data/*.sqlite-wal
 /marketing/data/*.sqlite-shm
 /marketing/data/documents/
+# Design Studio's uploaded pictures (2026-12-30)
+/marketing/data/studio-assets/
 
 # Sherweb (Cumulus) API keys + cached bearer token for the M365 renewal
 # cards -- copy relationships/api/sherweb-config.sample.php to

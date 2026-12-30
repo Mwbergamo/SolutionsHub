@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Design Studio — CodeBlue Technology</title>
+<link rel="icon" type="image/png" href="/assets/favicon.png">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/codeblue-theme.css?v=1">
+<link rel="stylesheet" href="studio.css?v=1">
+</head>
+<body class="ed" data-cb-shell="off">
+<header class="top" id="top"></header>
+<nav class="rail" id="rail" aria-label="Add to design"></nav>
+<aside class="panel" id="panel"></aside>
+<main class="work">
+  <div class="ctx" id="ctx" role="toolbar" aria-label="Selected item"></div>
+  <div class="stage" id="stage"><div class="stage-in"><canvas id="cv"></canvas></div></div>
+  <div class="notes" id="notes" hidden><label for="notesText">Speaker notes</label><textarea class="input" id="notesText" placeholder="Notes for this slide. They export to PowerPoint."></textarea></div>
+  <div class="pages" id="pages" aria-label="Pages"></div>
+</main>
+<div class="small-screen">Design Studio needs a wider screen. Open this design on a computer.<br><br><a class="btn" href="/marketing/studio/">Back to designs</a></div>
+<script src="vendor/fabric.min.js?v=7"></script>
+<script src="vendor/qrcode.js?v=1"></script>
+<script src="brand.js?v=1"></script>
+<script src="render.js?v=1"></script>
+<script src="templates.js?v=1"></script>
+<script src="common.js?v=1"></script>
+<script src="editor.js?v=1"></script>
+</body>
+</html>
