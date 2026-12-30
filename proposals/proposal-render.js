@@ -15,6 +15,7 @@
   'use strict';
 
   var B = window.CB_PROPOSAL_BRAND;
+  var S = window.STUDIO_BRAND; // Design Studio's brand graphics and icons
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -73,7 +74,7 @@
     var c = brand.colors;
     var f = B.common.fonts;
     return '--pd-primary:' + c.primary + ';--pd-deep:' + c.primaryDeep + ';--pd-accent:' + c.accent +
-      ';--pd-accent-ink:' + c.accentInk + ';--pd-tint:' + c.tint + ';--pd-tint2:' + c.tint2 + ';--pd-text:' + c.text +
+      ';--pd-accent-ink:' + c.accentInk + ';--pd-accent2:' + c.accent2 + ';--pd-tint:' + c.tint + ';--pd-tint2:' + c.tint2 + ';--pd-text:' + c.text +
       ';--pd-muted:' + c.muted + ';--pd-rule:' + c.rule + ';--pd-cover-text:' + c.coverText +
       ';--pd-font-head:' + f.heading + ';--pd-font-body:' + f.body + ';';
   }
@@ -114,17 +115,19 @@
   // ---- sections ------------------------------------------------------------
   function cover(model, brand) {
     var c = model.content || {};
-    var logoKind = brand.cover.logo === 'white' ? 'white' : 'color';
+    var style = model.prefs.cover === 'classic' ? 'classic' : 'bands';
+    var logoKind = style === 'classic' ? 'white' : 'color';
     var logo = model.logoUrl ? model.logoUrl(logoKind) : B.common.logo[logoKind];
     var art = brand.cover.image ? (model.logoUrl ? model.logoUrl('cover') : brand.cover.image) : null;
     var prepFor = [model.contact_name, model.contact_title].filter(Boolean).join(', ');
-    var h = '<section class="pd-cover pd-cover--' + brand.cover.style + (art ? ' pd-cover--art' : '') + '">';
+    var h = '<section class="pd-cover pd-cover--' + style + (art ? ' pd-cover--art' : '') + '">';
+    if (style === 'bands') h += S.svg({ shape: 'graphic', name: 'bands-cover', w: 263, h: 792, stretch: true }, 'pd-cover-bands');
     h += '<div class="pd-cover-band">';
     h += '<img class="pd-cover-logo" src="' + esc(logo) + '" alt="CodeBlue Technology">';
     h += '<div class="pd-cover-eyebrow">' + esc(brand.eyebrow) + '</div>';
     h += ed(model, 'title', 'h1', 'pd-cover-title', c.title || (model.customer_name ? model.customer_name + ' Proposal' : 'Proposal'), { placeholder: 'Proposal title' });
     h += ed(model, 'subtitle', 'div', 'pd-cover-sub', c.subtitle || '', { placeholder: 'Subtitle' });
-    h += '<div class="pd-cover-accent"></div>';
+    h += '<div class="pd-cover-accent">' + S.svg({ shape: 'graphic', name: 'rule', w: 180, h: 6 }) + '</div>';
     if (art) h += '<img class="pd-cover-art" src="' + esc(art) + '" alt="">';
     h += '</div>';
     h += '<div class="pd-cover-meta">';
@@ -301,6 +304,34 @@
     return h + '</section>';
   }
 
+  // ---- marketing elements a rep added (content.blocks; see elements.js) -------
+  function blockHtml(model, b, i) {
+    var P = 'blocks.' + i + '.', h = '', img = b.image_id != null && model.imageUrl ? model.imageUrl(b.image_id) : null;
+    if (b.kind === 'page') {
+      h = img ? '<div class="pd-page"><img src="' + esc(img) + '" alt="' + esc(b.title) + '"></div>' : '';
+    } else if (b.kind === 'picture') {
+      h = img ? '<figure class="pd-pic pd-pic--' + esc(b.size || 'm') + '"><img src="' + esc(img) + '" alt="' + esc(b.title) + '">' + (b.title || model.editable ? ed(model, P + 'title', 'figcaption', '', b.title, { placeholder: 'Caption (optional)' }) : '') + '</figure>' : '';
+    } else if (b.kind === 'badge') {
+      h = '<div class="pd-badge">' + S.svg({ shape: 'graphic', name: 'badge', w: 300, h: 50, stretch: true }) + ed(model, P + 'title', 'div', 'pd-badge-text', b.title, { placeholder: 'Heading' }) + '</div>';
+    } else if (b.kind === 'graphic') {
+      h = '<div class="pd-graphic">' + S.svg(b.name === 'bands-footer' ? { shape: 'graphic', name: 'bands-footer', w: 680, h: 34 } : { shape: 'graphic', name: 'rule', w: 680, h: 5 }) + '</div>';
+    } else if (b.kind === 'qr') {
+      h = '<div class="pd-qr">' + S.svg({ shape: 'qr', text: b.url, fill: S.C.blue, w: 100, h: 100 }) + '<div>' + ed(model, P + 'title', 'h3', '', b.title, { placeholder: 'Heading' }) + ed(model, P + 'body', 'p', '', b.body, { placeholder: 'What the reader finds there' }) + '<small>' + esc(b.url.replace(/^https?:\/\//, '').replace(/\/$/, '')) + '</small></div></div>';
+    } else {
+      var on = b.kind === 'service';
+      h = '<div class="pd-block' + (on ? ' pd-block--service' : '') + '">' + (on && b.icon && S.icons[b.icon] ? '<span class="pd-block-ico">' + S.svg({ shape: 'icon', name: b.icon, w: 40, h: 40, fill: S.C.white }) + '</span>' : '') +
+        '<div class="pd-block-main">' + (b.title || model.editable ? ed(model, P + 'title', 'h3', '', b.title, { placeholder: 'Heading (optional)' }) : '') + (b.body || model.editable ? paras(model, P + 'body', b.body) : '') +
+        ((b.bullets || []).length ? bullets(model, P + 'bullets', b.bullets, 'pd-bullets--check' + (b.bullets.length > 3 ? ' pd-bullets--cols' : '')) : '') + '</div></div>';
+    }
+    if (!model.editable) return h;
+    var btn = function (act, label, title) { return '<button type="button" class="pd-ctl-btn" data-act="' + act + '" data-b="' + i + '" title="' + title + '">' + label + '</button>'; };
+    return '<div class="pd-el" data-block="' + esc(b.id) + '">' + (h || '<p class="pd-fine">This picture is no longer available.</p>') + '<div class="pd-el-tools pd-ctl">' + btn('block-up', '↑ Up', 'Move up') + btn('block-down', '↓ Down', 'Move down') + (b.kind === 'picture' ? btn('block-size', 'Size', 'Change size') : '') + btn('block-remove', 'Remove', 'Remove from the proposal') + '</div></div>';
+  }
+  /** Elements placed after one section ('cover' = first thing on page 2). */
+  function blocksAfter(model, id) {
+    return (model.content.blocks || []).map(function (b, i) { return b.after === id ? blockHtml(model, b, i) : ''; }).join('');
+  }
+
   function html(model) {
     var brand = B.forType(model.type);
     var prefs = model.prefs || {};
@@ -310,10 +341,9 @@
     var calc = compute(c);
     var out = '<article class="pdoc pdoc--' + brand.id + (model.editable ? ' pdoc--editable' : '') + '" style="' + cssVars(brand) + '">';
     out += cover(model, brand);
-    out += '<div class="pd-body">';
+    out += '<div class="pd-body">' + blocksAfter(model, 'cover');
     brand.order.forEach(function (id) {
-      if (!isOn(prefs, id)) return;
-      switch (id) {
+      if (isOn(prefs, id)) switch (id) {
         case 'executive_summary': out += secExecutive(model, brand); break;
         case 'situation': out += secSituation(model); break;
         case 'solution_overview': out += secSolution(model); break;
@@ -327,6 +357,7 @@
         case 'next_steps': out += secList(model, brand, 'next_steps', 'pd-bullets--num'); break;
         case 'acceptance': out += secAcceptance(model, brand); break;
       }
+      out += blocksAfter(model, id); // stays put even when the section before it is switched off
     });
     out += '</div>';
     out += '<footer class="pd-foot"><span>' + esc(B.common.footerText) + '</span></footer>';

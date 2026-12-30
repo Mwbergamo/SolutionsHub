@@ -199,6 +199,11 @@ if ($action === 'duplicate') {
                     $c['product_groups'][$gi]['items'][$ii]['image_id'] = $old !== null ? ($imageMap[(int) $old] ?? null) : null;
                 }
             }
+            foreach ($c['blocks'] ?? [] as $bi => $bl) {
+                if (isset($bl['image_id'])) {
+                    $c['blocks'][$bi]['image_id'] = $imageMap[(int) $bl['image_id']] ?? null;
+                }
+            }
             $pdo->prepare('UPDATE proposals SET content_json = :c WHERE id = :id')->execute([':c' => json_encode($c, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), ':id' => $newId]);
         }
     }

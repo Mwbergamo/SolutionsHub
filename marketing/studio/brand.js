@@ -16,17 +16,18 @@
 (function () {
   'use strict';
 
+  // The standard green, blue and red are the exact flat colors of the CodeBlue
+  // logo (Michael, 2026-12-30). Proposal Creator reads its colors from here too.
   var COLORS = [
-    { id: 'navy',      name: 'Navy',        hex: '#1F3243' },
-    { id: 'blue',      name: 'Band blue',   hex: '#225789' },
-    { id: 'green',     name: 'Band green',  hex: '#77A131' },
-    { id: 'indigo',    name: 'Title indigo', hex: '#434F81' },
-    { id: 'gold',      name: 'Badge gold',  hex: '#E0A63B' },
+    { id: 'blue',      name: 'CodeBlue blue',  hex: '#182857' },
+    { id: 'green',     name: 'CodeBlue green', hex: '#799B3E' },
+    { id: 'red',       name: 'CodeBlue red',   hex: '#8B2233' },
     { id: 'black',     name: 'Black',       hex: '#1A1A1A' },
     { id: 'gray',      name: 'Gray',        hex: '#5B6670' },
     { id: 'silver',    name: 'Silver',      hex: '#C1C6CB' },
-    { id: 'tintblue',  name: 'Soft blue',   hex: '#EAF1F7' },
-    { id: 'tintgreen', name: 'Soft green',  hex: '#EDF1E3' },
+    { id: 'tintblue',  name: 'Soft blue',   hex: '#E8EBF3' },
+    { id: 'tintgreen', name: 'Soft green',  hex: '#EFF3E6' },
+    { id: 'tintred',   name: 'Soft red',    hex: '#F6EAEC' },
     { id: 'tintgray',  name: 'Soft gray',   hex: '#F4F6F8' },
     { id: 'white',     name: 'White',       hex: '#FFFFFF' }
   ];
@@ -90,43 +91,49 @@
   var GRAPHICS = {
     'bands-cover': { name: 'Cover bands', w: 0.43, h: 1, at: 'right', parts: function (w, h) {
       return [
-        { fill: C.navy,  d: scaled(w, h, [[.42, 0], [1, 0], [1, .564]]) },
+        { fill: C.blue,  d: scaled(w, h, [[.42, 0], [1, 0], [1, .564]]) },
         { fill: C.green, d: scaled(w, h, [[.216, 0], [.42, 0], [1, .564], [1, .761], [.859, .625]]) },
-        { fill: C.blue,  d: scaled(w, h, [[0, 0], [.129, 0], [.765, .629], [.676, .669]]) },
+        { fill: C.red,   d: scaled(w, h, [[0, 0], [.129, 0], [.765, .629], [.676, .669]]) },
         { fill: C.blue,  d: scaled(w, h, [[.859, .625], [1, .761], [.509, 1], [.038, 1]]) },
         { fill: C.green, d: scaled(w, h, [[1, .761], [1, .859], [.711, 1], [.509, 1]]) },
-        { fill: C.navy,  d: scaled(w, h, [[1, .859], [1, 1], [.711, 1]]) }
+        { fill: C.blue,  d: scaled(w, h, [[1, .859], [1, 1], [.711, 1]]) }
       ];
     } },
     'bands-corner': { name: 'Corner bands', w: 0.19, h: 0.45, at: 'topright', parts: function (w, h) {
       return [
-        { fill: C.green, d: scaled(w, h, [[.5, 0], [1, 0], [1, .5]]) },
-        { fill: C.blue,  d: scaled(w, h, [[0, 0], [.28, 0], [1, .7], [1, 1]]) }
+        { fill: C.blue,  d: scaled(w, h, [[.52, 0], [1, 0], [1, .48]]) },
+        { fill: C.green, d: scaled(w, h, [[.2, 0], [.44, 0], [1, .56], [1, .8]]) },
+        { fill: C.red,   d: scaled(w, h, [[0, 0], [.1, 0], [1, .9], [1, 1]]) }
       ];
     } },
     'corner-tri': { name: 'Corner triangle', w: 0.18, h: 0.19, at: 'bottomright', parts: function (w, h) {
       return [{ fill: C.blue, d: scaled(w, h, [[1, 0], [1, 1], [0, 1]]) }];
     } },
     'bands-footer': { name: 'Footer bands', w: 1, h: 0.12, at: 'bottom', parts: function (w, h) {
-      var s = h * 0.75;
+      var x = w * .62, s = h * .75, t = h * .3;
+      function slash(a, b) { return poly([[x + s * a, t], [x + s * b, t], [x + s * (b - .7), h], [x + s * (a - .7), h]]); }
       return [
-        { fill: C.navy,  d: poly([[0, h * .3], [w * .62, h * .3], [w * .62 - s * .7, h], [0, h]]) },
-        { fill: C.green, d: poly([[w * .62 + s * .25, h * .3], [w * .62 + s * 1.05, h * .3], [w * .62 + s * .35, h], [w * .62 - s * .45, h]]) },
-        { fill: C.blue,  d: poly([[w * .62 + s * 1.3, h * .3], [w, h * .3], [w, h], [w * .62 + s * .6, h]]) }
+        { fill: C.blue,  d: poly([[0, t], [x, t], [x - s * .7, h], [0, h]]) },
+        { fill: C.green, d: slash(.22, .95) },
+        { fill: C.red,   d: slash(1.17, 1.6) },
+        { fill: C.blue,  d: poly([[x + s * 1.82, t], [w, t], [w, h], [x + s * 1.12, h]]) }
       ];
     } },
     'bands-slash': { name: 'Slashes', w: 0.2, h: 0.12, at: 'center', parts: function (w, h) {
       return [
-        { fill: C.navy,  d: scaled(w, h, [[.24, 0], [.46, 0], [.22, 1], [0, 1]]) },
+        { fill: C.blue,  d: scaled(w, h, [[.24, 0], [.46, 0], [.22, 1], [0, 1]]) },
         { fill: C.green, d: scaled(w, h, [[.51, 0], [.73, 0], [.49, 1], [.27, 1]]) },
-        { fill: C.blue,  d: scaled(w, h, [[.78, 0], [1, 0], [.76, 1], [.54, 1]]) }
+        { fill: C.red,   d: scaled(w, h, [[.78, 0], [1, 0], [.76, 1], [.54, 1]]) }
       ];
+    } },
+    'rule': { name: 'Three-color line', w: 0.84, h: 0.006, at: 'center', parts: function (w, h) {
+      return [{ fill: C.blue, d: rrect(0, 0, w * .6, h) }, { fill: C.green, d: rrect(w * .6, 0, w * .25, h) }, { fill: C.red, d: rrect(w * .85, 0, w * .15, h) }];
     } },
     'swoosh': { name: 'Soft swoosh', w: 0.8, h: 0.77, at: 'bottomright', parts: function (w, h) {
       return [
         { fill: C.tintblue, d: [['M', w, 0], ['C', w * .88, h * .3, w * .7, h * .56, w * .42, h * .74], ['C', w * .72, h * .66, w * .93, h * .42, w, h * .2], ['Z']] },
         { fill: C.tintgreen, d: [['M', w, h * .3], ['C', w * .84, h * .86, w * .28, h * .7, 0, h], ['L', w * .24, h], ['L', w, h * .55], ['Z']] },
-        { fill: '#DDE2E6', d: [['M', w, h * .34], ['C', w * .93, h * .9, w * .5, h * .82, w * .235, h], ['L', w, h], ['Z']] }
+        { fill: '#D9DDE8', d: [['M', w, h * .34], ['C', w * .93, h * .9, w * .5, h * .82, w * .235, h], ['L', w, h], ['Z']] }
       ];
     } },
     'squares': { name: 'Rounded squares', w: 0.32, h: 0.17, at: 'topleft', parts: function (w, h) {
@@ -152,8 +159,8 @@
       var a = h * .28, o = h * .1, sw = Math.max(.75, h * .03);
       function hex(x, y, ww, hh, n) { return poly([[x + n, y], [x + ww - n, y], [x + ww, y + hh / 2], [x + ww - n, y + hh], [x + n, y + hh], [x, y + hh / 2]]); }
       return [
-        { fill: '#16223A', d: hex(0, o, w, h - 2 * o, a) },
-        { fill: '#243C54', stroke: C.gold, sw: sw, d: hex(a * .95, sw / 2, w - a * 1.9, h - sw, a) }
+        { fill: C.red, d: hex(0, o, w, h - 2 * o, a) },
+        { fill: C.blue, stroke: C.white, sw: sw, d: hex(a * .95, sw / 2, w - a * 1.9, h - sw, a) }
       ];
     } }
   };
@@ -224,7 +231,7 @@
         var s2 = el.sw || 0, k = el.stroke ? s2 / 2 : 0;
         return [{ fill: el.fill || null, stroke: el.stroke || null, sw: s2, d: oval(w / 2, h / 2, w / 2 - k, h / 2 - k) }];
       }
-      case 'line': return [{ fill: el.fill || C.navy, d: rrect(0, 0, w, h, 0) }];
+      case 'line': return [{ fill: el.fill || C.blue, d: rrect(0, 0, w, h, 0) }];
       case 'graphic': {
         var g = GRAPHICS[el.name];
         return g ? g.parts(w, h, el.fill || g.color) : [];
@@ -236,6 +243,15 @@
       case 'qr': return qrParts(el.text, w, h, el.fill);
     }
     return [];
+  }
+
+  /** One vector element as an <svg> string, for web pages (Proposal Creator's documents). */
+  function svg(el, cls) {
+    var n = function (v) { return Math.round(v * 100) / 100; };
+    return '<svg' + (cls ? ' class="' + cls + '"' : '') + ' viewBox="0 0 ' + n(el.w) + ' ' + n(el.h) + '" preserveAspectRatio="' + (el.stretch ? 'none' : 'xMidYMid meet') + '" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">' +
+      parts(el).map(function (p) {
+        return '<path d="' + p.d.map(function (c) { return c[0] + c.slice(1).map(n).join(' '); }).join('') + '" fill="' + (p.fill || 'none') + '"' + (p.stroke && p.sw ? ' stroke="' + p.stroke + '" stroke-width="' + n(p.sw) + '" stroke-linejoin="round" stroke-linecap="round"' : '') + '/>';
+      }).join('') + '</svg>';
   }
 
   var LOGOS = [
@@ -257,7 +273,7 @@
 
   window.STUDIO_BRAND = {
     colors: COLORS, C: C, fonts: FONTS, formats: FORMATS, graphics: GRAPHICS, icons: ICONS, logos: LOGOS, builtin: BUILTIN,
-    parts: parts,
+    parts: parts, svg: svg,
     format: function (id) { return FORMATS.filter(function (f) { return f.id === id; })[0] || null; },
     contact: { phone: '(804) 521-7660', web: 'codebluetechnology.com', email: 'Service@codebluetechnology.com', street: '9204 Center Oak Court', city: 'Mechanicsville, VA 23116', tagline: 'When your business depends on IT' }
   };

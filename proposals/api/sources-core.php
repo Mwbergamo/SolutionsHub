@@ -414,7 +414,7 @@ function proposals_extract_pptx(string $path): array
  * a banner/strip shape, or the proposal is at its picture limit).
  * Very large pictures are scaled down to 1600 px so exports stay light.
  */
-function proposals_store_image(PDO $pdo, int $proposalId, ?int $sourceId, string $origin, string $bytes, string $caption, string $sourceUrl = '', int $minSide = 120, float $maxAspect = 4.5): ?int
+function proposals_store_image(PDO $pdo, int $proposalId, ?int $sourceId, string $origin, string $bytes, string $caption, string $sourceUrl = '', int $minSide = 120, float $maxAspect = 4.5, int $maxPixels = 1600): ?int
 {
     if ($bytes === '' || strlen($bytes) > PROPOSALS_MAX_IMAGE_BYTES) {
         return null;
@@ -449,12 +449,12 @@ function proposals_store_image(PDO $pdo, int $proposalId, ?int $sourceId, string
 
     // Normalize: scale down big ones; turn gif/webp into png (Word export
     // and older PDF viewers handle png/jpg everywhere).
-    $needsScale = max($w, $h) > 1600;
+    $needsScale = max($w, $h) > $maxPixels;
     if (($needsScale || $ext === 'gif' || $ext === 'webp') && function_exists('imagecreatefromstring')) {
         $img = @imagecreatefromstring($bytes);
         if ($img !== false) {
             if ($needsScale) {
-                $scale = 1600 / max($w, $h);
+                $scale = $maxPixels / max($w, $h);
                 $nw = max(1, (int) round($w * $scale));
                 $nh = max(1, (int) round($h * $scale));
                 $dst = imagecreatetruecolor($nw, $nh);

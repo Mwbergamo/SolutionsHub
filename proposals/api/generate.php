@@ -72,6 +72,10 @@ try {
     $fresh = proposals_require($pdo, $id);
     [$content, $tin, $tout] = proposals_generate($pdo, $fresh, $instruction);
 
+    // The rep's marketing elements survive a rewrite. (Hand edits are refused while Clyde writes, so $fresh is current.)
+    $before = json_decode((string) $fresh['content_json'], true);
+    $content['blocks'] = is_array($before) ? ($before['blocks'] ?? []) : [];
+
     // Keep the title in the list in step with the proposal.
     $title = $fresh['title'] !== '' && $instruction !== null ? $fresh['title'] : ($content['title'] ?: $fresh['title']);
     $encoded = json_encode($content, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);

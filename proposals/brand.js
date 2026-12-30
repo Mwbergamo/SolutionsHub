@@ -15,6 +15,10 @@
 (function () {
   'use strict';
 
+  // The standard green, blue and red live in ONE place, Design Studio's
+  // brand.js (loaded first), so proposals and marketing pieces always match.
+  var C = window.STUDIO_BRAND.C;
+
   var COMMON = {
     company: 'CodeBlue Technology',
     website: 'codebluetechnology.com',
@@ -33,6 +37,8 @@
       docxFallback: 'Arial'
     },
     acceptanceText: 'This proposal, together with CodeBlue’s Master Services Agreement and applicable Service Attachments (available at codebluetechnology.com/legal), forms the full agreement between CodeBlue Technology and the customer identified above once accepted.',
+    // Cover designs a rep can pick (prefs.cover).
+    covers: [['bands', 'CodeBlue bands'], ['classic', 'Solid blue']],
     footerText: 'CodeBlue Technology · codebluetechnology.com · (804) 521-7660',
     confidentialText: 'Confidential — prepared exclusively for {customer}.'
   };
@@ -43,18 +49,19 @@
       label: 'Custom Solution',
       eyebrow: 'Custom Solution Proposal',
       colors: {
-        primary: '#2F5BB8',      // headings, rules, table heads (AA on white)
-        primaryDeep: '#1F2A44',  // cover band, dark panels
-        accent: '#9DC22C',       // brand green: dots, bars, highlights
-        accentInk: '#3F5A06',    // text on green tints
-        tint: '#E6EEFB',         // soft blue panels
-        tint2: '#EEF6D9',        // soft green panels
+        primary: C.blue,         // headings, rules, table heads
+        primaryDeep: C.blue,     // dark panels, classic cover
+        accent: C.green,         // bars, dots, highlights
+        accentInk: '#4A6124',    // the green, darkened for small text (AA on green tint)
+        accent2: C.red,          // small labels, challenges, third accent
+        tint: C.tintblue,
+        tint2: C.tintgreen,
         text: '#1A2238',
         muted: '#5A6275',
         rule: '#DDE2EC',
         coverText: '#FFFFFF'
       },
-      cover: { style: 'band', image: null, logo: 'white' },
+      cover: { image: null },
       // Order sections render in. Ids match prefs.sections keys.
       order: ['executive_summary', 'situation', 'solution_overview', 'outcomes', 'products', 'program',
               'investment', 'timeline', 'why_codeblue', 'assumptions', 'next_steps', 'acceptance'],
@@ -76,21 +83,19 @@
       label: 'PeopleFirst Solution',
       eyebrow: 'PeopleFirst Solution Proposal',
       colors: {
-        // PeopleFirst keeps CodeBlue's palette but leads with the PeopleFirst
-        // indigo already used for PeopleFirst in Solutions Creator
-        // (--cbt-purple-peoplefirst), with brand green as its accent.
-        primary: '#2E3A8C',
-        primaryDeep: '#1E2563',
-        accent: '#9DC22C',
-        accentInk: '#3F5A06',
-        tint: '#E9EBF8',
-        tint2: '#EEF6D9',
+        primary: C.blue,         // headings, rules, table heads
+        primaryDeep: C.blue,     // dark panels, classic cover
+        accent: C.green,         // bars, dots, highlights
+        accentInk: '#4A6124',    // the green, darkened for small text (AA on green tint)
+        accent2: C.red,          // small labels, challenges, third accent
+        tint: C.tintblue,
+        tint2: C.tintgreen,
         text: '#1A2238',
         muted: '#5A6275',
-        rule: '#DDE0EE',
+        rule: '#DDE2EC',
         coverText: '#FFFFFF'
       },
-      cover: { style: 'band', image: '/assets/peoplefirst-illustration.png', logo: 'white' },
+      cover: { image: '/assets/peoplefirst-illustration.png' },
       order: ['executive_summary', 'program', 'outcomes', 'situation', 'solution_overview', 'products',
               'investment', 'timeline', 'why_codeblue', 'assumptions', 'next_steps', 'acceptance'],
       headings: {

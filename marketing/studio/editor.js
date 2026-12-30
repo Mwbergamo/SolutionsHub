@@ -196,7 +196,7 @@
     return loadPage(cur, els.map(function (_, i) { return atBack ? i : n + i; }));
   }
   function textEl(text, font, size, o) {
-    var k = unitScale(), w = Math.min(doc.w * .8, (o && o.w || 340) * k), s = Math.round(size * k * 10) / 10, el = Object.assign({ type: 'text', w: w, h: s * 1.4, text: text, font: font, size: s, color: font === 'display' ? C.indigo : font === 'heading' ? C.navy : C.black, align: 'left', lh: font === 'body' ? 1.25 : 1, track: 0, rot: 0, op: 1 }, o || {}); el.w = w;
+    var k = unitScale(), w = Math.min(doc.w * .8, (o && o.w || 340) * k), s = Math.round(size * k * 10) / 10, el = Object.assign({ type: 'text', w: w, h: s * 1.4, text: text, font: font, size: s, color: font === 'display' ? C.blue : font === 'heading' ? C.blue : C.black, align: 'left', lh: font === 'body' ? 1.25 : 1, track: 0, rot: 0, op: 1 }, o || {}); el.w = w;
     if (lum(page().bg) < .2) el.color = C.white;
     R.measure(el); var p = center(el.w, el.h); el.x = p.x; el.y = p.y; return el;
   }
@@ -319,8 +319,8 @@
     var b = ev.target.closest('[data-a]'); if (!b) return; var a = b.dataset.a, o = cv.getActiveObjects()[0];
     if (a === 'bg') pickColor(b, page().bg, false, function (c) { flush(); page().bg = c; record(); cv.requestRenderAll(); ctxBar(); });
     else if (a === 'color') pickColor(b, o.el.color, false, function (c) { change(function (e) { e.color = c; }); });
-    else if (a === 'fill') pickColor(b, o.el.fill, o.el.shape === 'rect' || o.el.shape === 'ellipse', function (c) { change(function (e) { if (c) e.fill = c; else { delete e.fill; if (!e.stroke) { e.stroke = C.navy; e.sw = 2 * unitScale(); } } }); });
-    else if (a === 'stroke') pickColor(b, o.el.stroke, true, function (c) { change(function (e) { if (c) { e.stroke = c; e.sw = e.sw || 2 * unitScale(); } else { delete e.stroke; e.sw = 0; if (!e.fill) e.fill = C.navy; } }); });
+    else if (a === 'fill') pickColor(b, o.el.fill, o.el.shape === 'rect' || o.el.shape === 'ellipse', function (c) { change(function (e) { if (c) e.fill = c; else { delete e.fill; if (!e.stroke) { e.stroke = C.blue; e.sw = 2 * unitScale(); } } }); });
+    else if (a === 'stroke') pickColor(b, o.el.stroke, true, function (c) { change(function (e) { if (c) { e.stroke = c; e.sw = e.sw || 2 * unitScale(); } else { delete e.stroke; e.sw = 0; if (!e.fill) e.fill = C.blue; } }); });
     else if (a === 'size+' || a === 'size-') change(function (e) { var st = e.size >= 60 ? 6 : e.size >= 24 ? 2 : 1; e.size = Math.max(3, Math.round(e.size) + (a === 'size+' ? st : -st)); });
     else if (a === 'bold') toggleBold();
     else if (a.indexOf('al-') === 0) change(function (e) { e.align = a.slice(3); });
@@ -349,7 +349,7 @@
     else if (k === 'size') change(function (e) { e.size = Math.max(3, Math.min(2000, +v || e.size)); });
     else if (k === 'lh') change(function (e) { e.lh = +v; });
     else if (k === 'fit') change(function (e) { e.fit = v; });
-    else if (k === 'sw') change(function (e) { e.sw = Math.max(0, +v || 0); if (e.sw && !e.stroke) e.stroke = C.navy; if (!e.sw) { delete e.stroke; if (!e.fill) e.fill = C.navy; } });
+    else if (k === 'sw') change(function (e) { e.sw = Math.max(0, +v || 0); if (e.sw && !e.stroke) e.stroke = C.blue; if (!e.sw) { delete e.stroke; if (!e.fill) e.fill = C.blue; } });
     else if (k === 'qr') change(function (e) { v = v.trim(); e.text = v && !/^[a-z]+:/i.test(v) && /^[^\s@]+\.[^\s]+$/.test(v) ? 'https://' + v : v || 'https://' + B.contact.web; });
   });
 
@@ -406,7 +406,7 @@
     if (tab === 'templates') {
       h = '<h2>Templates</h2><p class="note">Adds the template’s pages after this one, fitted to this design’s size.</p><div class="pics">' + T.list.filter(function (t) { var a = B.format(t.format), r = (a.w / a.h) / (doc.w / doc.h); return r > .7 && r < 1.43; }).map(function (t) { return '<button class="pic" data-tpl="' + t.id + '"><img alt="" data-th="' + t.id + '">' + esc(t.name) + '</button>'; }).join('') + '</div>';
     } else if (tab === 'text') {
-      h = '<h2>Add text</h2><button class="add-text" data-txt="display,Title,44,b" style="font:700 27px CB Display;color:#434F81">Title</button><button class="add-text" data-txt="display,Light title,40" style="font:400 25px CB Display;color:#434F81">Light title</button><button class="add-text" data-txt="heading,Section heading,30" style="font:400 25px CB Heading">Section heading</button><button class="add-text" data-txt="body,Write your text here.,14" style="font:400 16px CB Body">Body text</button><button class="add-text" data-list style="font:400 16px CB Body">• Bulleted list</button><h3>Need words?</h3><button class="btn" style="width:100%" data-ask>' + svg('spark') + 'Ask Clyde to write it</button><p class="note" style="margin-top:12px">Only the approved title, heading and body fonts are used, so everything matches.</p>';
+      h = '<h2>Add text</h2><button class="add-text" data-txt="display,Title,44,b" style="font:700 27px CB Display;color:#182857">Title</button><button class="add-text" data-txt="display,Light title,40" style="font:400 25px CB Display;color:#182857">Light title</button><button class="add-text" data-txt="heading,Section heading,30" style="font:400 25px CB Heading">Section heading</button><button class="add-text" data-txt="body,Write your text here.,14" style="font:400 16px CB Body">Body text</button><button class="add-text" data-list style="font:400 16px CB Body">• Bulleted list</button><h3>Need words?</h3><button class="btn" style="width:100%" data-ask>' + svg('spark') + 'Ask Clyde to write it</button><p class="note" style="margin-top:12px">Only the approved title, heading and body fonts are used, so everything matches.</p>';
     } else if (tab === 'wording' || tab === 'products') {
       var w = tab === 'wording';
       h = '<div class="p-head"><h2>' + (w ? 'Approved wording' : 'Services and products') + '</h2><button class="btn small" data-new="' + (w ? 'wording' : 'product') + '">Add</button></div><input class="input" type="search" id="libQ" placeholder="Search" aria-label="Search" value="' + esc(libQ) + '"><p class="note" style="margin:10px 0 0">' + 'Select a text box first to replace its words, or add a new one.</p><div id="libList">' + libList(w ? 'wording' : 'product') + '</div>';
@@ -416,7 +416,7 @@
     } else if (tab === 'brand') {
       h = '<div class="p-head"><h2>Logos</h2><button class="btn small" data-up="logo">Upload</button></div><div class="pics">' + B.logos.concat(assets.filter(function (a) { return a.category === 'logo'; })).map(function (a) { return picBtn(a, 'logo'); }).join('') + '</div><h3>Brand graphics</h3><div class="pics">' + Object.keys(B.graphics).map(function (k) { return '<button class="pic" data-gr="' + k + '"><canvas width="220" height="152" data-draw="' + k + '"></canvas>' + B.graphics[k].name + '</button>'; }).join('') + '</div><h3>Icons</h3><div class="pics three">' + Object.keys(B.icons).map(function (k) { return '<button class="pic" data-ic="' + k + '" title="' + B.icons[k][0] + '" aria-label="' + B.icons[k][0] + ' icon"><canvas width="80" height="80" style="width:36px" data-icon="' + k + '"></canvas></button>'; }).join('') + '</div>';
     } else {
-      h = '<h2>Shapes</h2><div class="pics"><button class="pic" data-sh="rect"><svg width="60" height="44"><rect x="4" y="6" width="52" height="32" fill="#225789"/></svg>Box</button><button class="pic" data-sh="round"><svg width="60" height="44"><rect x="4" y="6" width="52" height="32" rx="9" fill="#EAF1F7" stroke="#C1C6CB"/></svg>Rounded box</button><button class="pic" data-sh="ellipse"><svg width="60" height="44"><circle cx="30" cy="22" r="18" fill="#77A131"/></svg>Circle</button><button class="pic" data-sh="line"><svg width="60" height="44"><rect x="4" y="21" width="52" height="3" fill="#1F3243"/></svg>Line</button></div><h3>QR code</h3><input class="input" id="qrT" placeholder="codebluetechnology.com" aria-label="Link for the QR code"><button class="btn" style="width:100%;margin-top:8px" data-qr>Add QR code</button>';
+      h = '<h2>Shapes</h2><div class="pics"><button class="pic" data-sh="rect"><svg width="60" height="44"><rect x="4" y="6" width="52" height="32" fill="#182857"/></svg>Box</button><button class="pic" data-sh="round"><svg width="60" height="44"><rect x="4" y="6" width="52" height="32" rx="9" fill="#E8EBF3" stroke="#C1C6CB"/></svg>Rounded box</button><button class="pic" data-sh="ellipse"><svg width="60" height="44"><circle cx="30" cy="22" r="18" fill="#799B3E"/></svg>Circle</button><button class="pic" data-sh="line"><svg width="60" height="44"><rect x="4" y="21" width="52" height="3" fill="#182857"/></svg>Line</button></div><h3>QR code</h3><input class="input" id="qrT" placeholder="codebluetechnology.com" aria-label="Link for the QR code"><button class="btn" style="width:100%;margin-top:8px" data-qr>Add QR code</button>';
     }
     P.innerHTML = h;
     P.querySelectorAll('[data-draw]').forEach(function (c) { var g = B.graphics[c.dataset.draw], x = c.getContext('2d'), w = Math.max(.12, g.w) * 612, hh = Math.max(.03, g.h) * 792; if (g.square) w = hh = 60; var s = Math.min(200 / w, 136 / hh); x.translate((220 - w * s) / 2, (152 - hh * s) / 2); x.scale(s, s); R.drawParts(x, { shape: 'graphic', name: c.dataset.draw, w: w, h: hh }); });
@@ -440,8 +440,8 @@
     else if (d.delpic) { if (confirm('Remove this picture from everyone’s library? Designs that already use it keep it.')) U.post('asset_remove', { id: +d.delpic }).then(function () { assets = assets.filter(function (x) { return x.id !== +d.delpic; }); panel(); }).catch(function (x) { U.toast(x.message); }); }
     else if (d.gr) addGraphic(d.gr);
     else if (d.ic) addEls([vecEl('icon', 60, 60, { name: d.ic, fill: C.blue })]);
-    else if (d.sh) addEls([d.sh === 'round' ? vecEl('rect', 200, 120, { fill: C.tintblue, r: 10 * unitScale() }) : d.sh === 'line' ? vecEl('line', 220, 3, { fill: C.navy }) : d.sh === 'ellipse' ? vecEl('ellipse', 120, 120, { fill: C.green }) : vecEl('rect', 200, 120, { fill: C.blue })]);
-    else if ('qr' in d) { var q = $('qrT').value.trim() || B.contact.web; if (!/^[a-z]+:/i.test(q) && /^[^\s@]+\.[^\s]+$/.test(q)) q = 'https://' + q; addEls([vecEl('qr', 110, 110, { text: q, fill: C.navy })]); }
+    else if (d.sh) addEls([d.sh === 'round' ? vecEl('rect', 200, 120, { fill: C.tintblue, r: 10 * unitScale() }) : d.sh === 'line' ? vecEl('line', 220, 3, { fill: C.blue }) : d.sh === 'ellipse' ? vecEl('ellipse', 120, 120, { fill: C.green }) : vecEl('rect', 200, 120, { fill: C.blue })]);
+    else if ('qr' in d) { var q = $('qrT').value.trim() || B.contact.web; if (!/^[a-z]+:/i.test(q) && /^[^\s@]+\.[^\s]+$/.test(q)) q = 'https://' + q; addEls([vecEl('qr', 110, 110, { text: q, fill: C.blue })]); }
     else if (d.tpl) insertTemplate(T.list.filter(function (t) { return t.id === d.tpl; })[0]);
   });
   function find(src) { return assets.concat(B.logos, B.builtin).filter(function (a) { return a.src === src; })[0]; }
@@ -530,7 +530,7 @@
       var texts = p.els.filter(function (e) { return e.type === 'text'; }), mids = texts.filter(function (e) { return e.align === 'center'; }).length;
       var ax = mids * 2 > texts.length ? .5 : 0;               // centered pages stay centered; the rest keep the left margin
       p.els.forEach(function (e) {
-        var full = (e.shape === 'graphic' && !(B.graphics[e.name] || {}).square && e.name !== 'badge' && e.name !== 'dots' && e.name !== 'squares') || (e.type === 'vec' && e.shape === 'rect' && e.locked);
+        var full = (e.shape === 'graphic' && !(B.graphics[e.name] || {}).square && e.name !== 'badge' && e.name !== 'rule' && e.name !== 'dots' && e.name !== 'squares') || (e.type === 'vec' && e.shape === 'rect' && e.locked);
         if (full) {
           var x0 = edge(e.x, 0, sx, W, f.w), y0 = edge(e.y, 0, sy, H, f.h), x1 = edge(e.x + e.w, 0, sx, W, f.w), y1 = edge(e.y + e.h, 0, sy, H, f.h);
           e.x = x0; e.y = y0; e.w = x1 - x0; e.h = y1 - y0; return;

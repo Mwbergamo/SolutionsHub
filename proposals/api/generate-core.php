@@ -211,7 +211,8 @@ function proposals_build_user_content(PDO $pdo, array $proposal, ?string $instru
     $type = $proposal['type'] === 'peoplefirst' ? 'peoplefirst' : 'custom';
 
     $sources = $pdo->query('SELECT * FROM sources WHERE proposal_id = ' . $pid . ' ORDER BY id')->fetchAll(PDO::FETCH_ASSOC);
-    $images = $pdo->query('SELECT * FROM images WHERE proposal_id = ' . $pid . ' ORDER BY id')->fetchAll(PDO::FETCH_ASSOC);
+    // Pictures placed as marketing elements aren't product pictures, so the model isn't offered them.
+    $images = $pdo->query("SELECT * FROM images WHERE proposal_id = " . $pid . " AND origin <> 'element' ORDER BY id")->fetchAll(PDO::FETCH_ASSOC);
 
     $blocks = [];
     $pdfCount = 0;
@@ -303,7 +304,9 @@ function proposals_build_user_content(PDO $pdo, array $proposal, ?string $instru
     $t[] = $imageLines !== [] ? implode("\n", $imageLines) : '(none)';
 
     if ($instruction !== null) {
-        $current = $proposal['content_json'] !== null ? (string) $proposal['content_json'] : '{}';
+        $currentContent = json_decode((string) $proposal['content_json'], true) ?: [];
+        unset($currentContent['blocks']);
+        $current = (string) json_encode($currentContent, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         $t[] = '';
         $t[] = 'CURRENT PROPOSAL (the rep may have edited it by hand; keep their edits)';
         $t[] = $current;
@@ -366,6 +369,59 @@ function proposals_extract_json(string $text): ?array
     return null;
 }
 
+/**
+ * Marketing elements a rep added to the proposal (content.blocks): approved
+ * wording, services, pictures, brand graphics, QR codes and Design Studio
+ * pages. Only known kinds and fields are kept; colors are never stored, the
+ * page draws them from the brand file. The AI never writes these -- they are
+ * carried through a rewrite untouched (see generate.php).
+ */
+function proposals_clean_blocks(mixed $in, array $validImageIds): array
+{
+    $sections = ['cover', 'executive_summary', 'situation', 'solution_overview', 'outcomes', 'program', 'products', 'investment', 'timeline', 'why_codeblue', 'assumptions', 'next_steps', 'acceptance'];
+    $str = static fn($v, int $max): string => is_scalar($v) ? mb_substr(trim((string) $v), 0, $max) : '';
+    $out = [];
+    foreach (array_slice(is_array($in) ? $in : [], 0, 40) as $b) {
+        $kind = is_array($b) ? ($b['kind'] ?? '') : '';
+        if (!in_array($kind, ['text', 'service', 'picture', 'badge', 'graphic', 'qr', 'page'], true)) {
+            continue;
+        }
+        $o = [
+            'id' => (string) preg_replace('/[^a-z0-9]/', '', $str($b['id'] ?? '', 24)) ?: bin2hex(random_bytes(6)),
+            'after' => in_array($b['after'] ?? '', $sections, true) ? $b['after'] : 'cover',
+            'kind' => $kind,
+            'title' => $str($b['title'] ?? '', 160),
+        ];
+        if ($kind === 'picture' || $kind === 'page') {
+            $img = is_numeric($b['image_id'] ?? null) ? (int) $b['image_id'] : 0;
+            if (!in_array($img, $validImageIds, true)) {
+                continue;
+            }
+            $o['image_id'] = $img;
+            $o['size'] = in_array($b['size'] ?? '', ['s', 'm', 'l'], true) ? $b['size'] : 'm';
+        } elseif ($kind === 'graphic') {
+            $o['name'] = ($b['name'] ?? '') === 'bands-footer' ? 'bands-footer' : 'rule';
+        } elseif ($kind === 'qr') {
+            $o['url'] = $str($b['url'] ?? '', 500);
+            $o['body'] = $str($b['body'] ?? '', 300);
+            if (!preg_match('#^(https?://|mailto:|tel:)#i', $o['url'])) {
+                continue;
+            }
+        } elseif ($kind !== 'badge') {
+            $o['body'] = $str($b['body'] ?? '', 4000);
+            $o['bullets'] = [];
+            foreach (array_slice(is_array($b['bullets'] ?? null) ? $b['bullets'] : [], 0, 20) as $x) {
+                if ($str($x, 300) !== '') {
+                    $o['bullets'][] = $str($x, 300);
+                }
+            }
+            $o['icon'] = (string) preg_replace('/[^a-z]/', '', $str($b['icon'] ?? '', 20));
+        }
+        $out[] = $o;
+    }
+    return $out;
+}
+
 /** Coerces model output into the exact stored shape (types, lengths, valid picture ids). */
 function proposals_normalize_content(array $c, array $validImageIds): array
 {
@@ -412,6 +468,7 @@ function proposals_normalize_content(array $c, array $validImageIds): array
         'next_steps' => $list($c['next_steps'] ?? [], 6, 300),
         'assumptions' => $list($c['assumptions'] ?? [], 15, 400),
         'rep_notes' => $list($c['rep_notes'] ?? [], 15, 500),
+        'blocks' => proposals_clean_blocks($c['blocks'] ?? [], $validImageIds),
     ];
     foreach (is_array($c['outcomes'] ?? null) ? $c['outcomes'] : [] as $o) {
         if (is_array($o) && $str($o['title'] ?? '') !== '') {

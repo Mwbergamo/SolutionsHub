@@ -392,6 +392,7 @@
       'Compare against what they have today.'
     ].map(function (c) { return '<button type="button" class="pc-chip" data-chip="' + esc(c) + '">+ ' + esc(c.replace(/\.$/, '')) + '</button>'; }).join('') + '</div>';
 
+    h += segPref('cover', 'Cover design', BRAND.common.covers, pr.cover);
     h += segPref('tone', 'Tone', [['executive', 'Executive'], ['consultative', 'Consultative'], ['technical', 'Technical']], pr.tone);
     h += segPref('length', 'Length', [['brief', 'Brief'], ['standard', 'Standard'], ['detailed', 'Detailed']], pr.length);
     h += '<label class="pc-field"><span>Pricing</span><select class="pc-input" data-pref="pricing">' +
@@ -413,6 +414,8 @@
       '</div>';
     h += '<label class="pc-field"><span>Default export</span><select class="pc-input" data-pref="export_format"><option value="pdf"' + (pr.export_format === 'pdf' ? ' selected' : '') + '>PDF</option><option value="docx"' + (pr.export_format === 'docx' ? ' selected' : '') + '>Word (.docx)</option><option value="html"' + (pr.export_format === 'html' ? ' selected' : '') + '>Web page (.html)</option></select></label>';
     h += '</section>';
+
+    h += window.ProposalElements.card();
 
     h += '<div class="pc-generate">' +
       '<button type="button" class="pc-btn pc-btn--primary pc-btn--lg pc-btn--block" id="pc-generate">' + icon('spark') + (p.content ? 'Rewrite from scratch' : 'Write proposal') + '</button>' +
@@ -440,6 +443,7 @@
   function bindPanel() {
     var el = $('#pc-panel');
     $('#pc-to-list', el).addEventListener('click', function () { go(0); });
+    window.ProposalElements.bind(el);
 
     $all('[data-type]', el).forEach(function (b) {
       b.addEventListener('click', function () {
@@ -478,6 +482,7 @@
         state.p.prefs[k] = b.getAttribute('data-val');
         $all('[data-seg="' + k + '"]', el).forEach(function (x) { x.classList.toggle('on', x === b); });
         queueSave({ prefs: state.p.prefs });
+        if (k === 'cover') renderPreview();
       });
     });
     $all('[data-pref]', el).forEach(function (inp) {
@@ -502,6 +507,7 @@
         state.p.prefs.sections[inp.getAttribute('data-section')] = inp.checked;
         queueSave({ prefs: state.p.prefs });
         renderPreview();
+        if (state.p.content) renderPanelKeepScroll(); // the 'Place after' list follows the sections
       });
     });
 
@@ -606,15 +612,19 @@
     });
   }
 
+  /** Pictures for products; ones placed as marketing elements are managed on the page itself. */
+  function productImages() { return state.images.filter(function (i) { return i.origin !== 'element'; }); }
+
   function renderImages() {
     var el = $('#pc-images');
     if (!el) return;
-    if (!state.images.length) {
+    var pics = productImages();
+    if (!pics.length) {
       el.innerHTML = '<div class="pc-sub-h">Product pictures</div><p class="pc-hint">None yet. Upload pictures, or add product links and Word files: Clyde pulls pictures from them and matches each to its product.</p>';
       return;
     }
-    var h = '<div class="pc-sub-h">Product pictures (' + state.images.length + ')</div><div class="pc-thumbs">';
-    state.images.forEach(function (im) {
+    var h = '<div class="pc-sub-h">Product pictures (' + pics.length + ')</div><div class="pc-thumbs">';
+    pics.forEach(function (im) {
       h += '<figure class="pc-thumb"><img src="' + esc(im.url) + '" alt="' + esc(im.caption) + '" loading="lazy">' +
         '<figcaption><input class="pc-thumb-cap" data-img-cap="' + im.id + '" value="' + esc(im.caption) + '" placeholder="What is this?" title="Caption helps Clyde match it"></figcaption>' +
         '<button type="button" class="pc-thumb-del" data-img-del="' + im.id + '" title="Remove picture">' + icon('x') + '</button></figure>';
@@ -813,7 +823,7 @@
     if (!p.content) {
       el.innerHTML = '<div class="pc-start">' +
         (p.status === 'generating'
-          ? '<div class="pc-writing"><div class="pc-writing-anim"><span></span><span></span><span></span></div><h2>Clyde is writing your proposal</h2><p>Reading ' + state.sources.length + ' source' + (state.sources.length === 1 ? '' : 's') + ' and ' + state.images.length + ' picture' + (state.images.length === 1 ? '' : 's') + '. This usually takes one to two minutes; you can leave this page and come back.</p></div>'
+          ? '<div class="pc-writing"><div class="pc-writing-anim"><span></span><span></span><span></span></div><h2>Clyde is writing your proposal</h2><p>Reading ' + state.sources.length + ' source' + (state.sources.length === 1 ? '' : 's') + ' and ' + productImages().length + ' picture' + (productImages().length === 1 ? '' : 's') + '. This usually takes one to two minutes; you can leave this page and come back.</p></div>'
           : '<img src="/assets/clyde/clyde-solutions-creator.png" alt="" onerror="this.remove()"><h2>Your proposal appears here</h2><ol><li>Add your Sell quote export and any other context on the left.</li><li>Tell Clyde who it’s for and what matters.</li><li>Choose the look and sections, then <b>Write proposal</b>.</li></ol>' +
             '<div class="pc-start-type">Look: <b>' + esc(BRAND.forType(p.type).label) + '</b></div>') +
         '</div>';
@@ -944,6 +954,8 @@
         renderPreview(); renderNotices();
       } else if (act === 'pick-image') {
         pickImage(parseInt(b.getAttribute('data-g'), 10), parseInt(b.getAttribute('data-i'), 10));
+      } else if (act.indexOf('block-') === 0) {
+        window.ProposalElements.act(act, parseInt(b.getAttribute('data-b'), 10));
       }
     });
   }
@@ -951,30 +963,32 @@
   function pickImage(gi, ii) {
     var item = state.p.content.product_groups[gi].items[ii];
     var h = '<h3>Picture for “' + esc(item.name) + '”</h3>';
-    if (!state.images.length) {
-      h += '<p class="pc-muted">No pictures yet. Upload a picture or add a product link on the left, then try again.</p>';
+    var pics = productImages();
+    if (!pics.length) {
+      h += '<p class="pc-muted">This proposal has no pictures of its own yet. Pick one from Marketing below, or upload one on the left.</p>';
     } else {
-      h += '<div class="pc-pick-grid">' + state.images.map(function (im) {
+      h += '<div class="pc-pick-grid">' + pics.map(function (im) {
         return '<button type="button" class="pc-pick' + (item.image_id === im.id ? ' on' : '') + '" data-pick="' + im.id + '"><img src="' + esc(im.url) + '" alt=""><span>' + esc(im.caption || 'Untitled') + '</span></button>';
       }).join('') + '</div>';
     }
+    h += '<div id="pc-mkt-pics"></div>';
     h += '<div class="pc-modal-actions"><button type="button" class="pc-btn" data-pick="none">No picture</button><button type="button" class="pc-btn" data-close>Cancel</button></div>';
     var m = modal(h);
     m.querySelector('.pc-modal').classList.add('pc-modal--wide');
+    var choose = function (id) {
+      if (id != null) {
+        // a picture is used once: take it off any other item
+        state.p.content.product_groups.forEach(function (g) { g.items.forEach(function (it) { if (it.image_id === id) it.image_id = null; }); });
+      }
+      item.image_id = id;
+      queueSave({ content: state.p.content });
+      closeModal(m);
+      renderPreview();
+    };
     $all('[data-pick]', m).forEach(function (b) {
-      b.addEventListener('click', function () {
-        var v = b.getAttribute('data-pick');
-        var id = v === 'none' ? null : parseInt(v, 10);
-        if (id != null) {
-          // a picture is used once: take it off any other item
-          state.p.content.product_groups.forEach(function (g) { g.items.forEach(function (it) { if (it.image_id === id) it.image_id = null; }); });
-        }
-        item.image_id = id;
-        queueSave({ content: state.p.content });
-        closeModal(m);
-        renderPreview();
-      });
+      b.addEventListener('click', function () { var v = b.getAttribute('data-pick'); choose(v === 'none' ? null : parseInt(v, 10)); });
     });
+    window.ProposalElements.productPictures($('#pc-mkt-pics', m), choose);
   }
 
   // ------------------------------------------------------------------ saving
@@ -1109,5 +1123,7 @@
     });
   }
 
+  window.ProposalElements.init({ state: state, api: api, esc: esc, modal: modal, toast: toast, queueSave: queueSave, renderPreview: renderPreview, renderImages: renderImages,
+    brand: function () { return BRAND.forType(state.p.type); } });
   boot();
 })();

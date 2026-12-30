@@ -86,6 +86,7 @@ function proposals_default_prefs(): array
         ],
         'export_format' => 'pdf',          // pdf | docx | html
         'page_size' => 'letter',           // letter | a4
+        'cover' => 'bands',                // bands | classic (proposals/brand.js covers)
         'valid_days' => 30,
         'proposal_date' => '',
     ];
@@ -104,6 +105,7 @@ function proposals_clean_prefs($in): array
         'pricing' => ['itemized', 'subtotals', 'totals', 'none'],
         'export_format' => ['pdf', 'docx', 'html'],
         'page_size' => ['letter', 'a4'],
+        'cover' => ['bands', 'classic'],
     ];
     foreach ($enum as $k => $allowed) {
         if (isset($in[$k]) && in_array($in[$k], $allowed, true)) {

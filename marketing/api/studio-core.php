@@ -33,9 +33,14 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/_util.php';
 
-const STUDIO_COLORS = ['#1F3243', '#225789', '#77A131', '#434F81', '#E0A63B', '#1A1A1A', '#5B6670', '#C1C6CB', '#EAF1F7', '#EDF1E3', '#F4F6F8', '#FFFFFF'];
+const STUDIO_COLORS = ['#182857', '#799B3E', '#8B2233', '#1A1A1A', '#5B6670', '#C1C6CB', '#E8EBF3', '#EFF3E6', '#F6EAEC', '#F4F6F8', '#FFFFFF'];
+// The first release's colors (2026-12-30, morning) and what replaced them. Designs saved then are converted as they're read.
+const STUDIO_OLD_COLORS = [
+    '#1F3243' => '#182857', '#225789' => '#182857', '#434F81' => '#182857', '#77A131' => '#799B3E', '#E0A63B' => '#799B3E',
+    '#EAF1F7' => '#E8EBF3', '#EDF1E3' => '#EFF3E6',
+];
 const STUDIO_FONTS = ['display', 'heading', 'body'];
-const STUDIO_GRAPHICS = ['bands-cover', 'bands-corner', 'corner-tri', 'bands-footer', 'bands-slash', 'swoosh', 'squares', 'dots', 'pulse', 'badge'];
+const STUDIO_GRAPHICS = ['bands-cover', 'bands-corner', 'corner-tri', 'bands-footer', 'bands-slash', 'rule', 'swoosh', 'squares', 'dots', 'pulse', 'badge'];
 const STUDIO_MAX_PAGES = 60;
 const STUDIO_MAX_ELEMENTS = 250;
 const STUDIO_MAX_DOC_BYTES = 4 * 1024 * 1024;
@@ -149,6 +154,12 @@ function studio_num(mixed $v, float $min, float $max, float $default): float
     return is_numeric($v) && is_finite((float) $v) ? round(max($min, min($max, (float) $v)), 3) : $default;
 }
 
+/** A stored design, with any first-release colors swapped for the standard ones. */
+function studio_read_doc(string $json): mixed
+{
+    return json_decode(strtr($json, STUDIO_OLD_COLORS), true);
+}
+
 /** The nearest approved color; null stays null (no fill). */
 function studio_color(mixed $v): ?string
 {
@@ -156,6 +167,7 @@ function studio_color(mixed $v): ?string
         return null;
     }
     $v = strtoupper($v);
+    $v = STUDIO_OLD_COLORS[$v] ?? $v;
     if (in_array($v, STUDIO_COLORS, true)) {
         return $v;
     }
@@ -325,7 +337,7 @@ function studio_design_row(array $r, bool $withDoc = false): array
         'deleted_at' => $r['deleted_at'],
     ];
     if ($withDoc) {
-        $out['doc'] = json_decode((string) $r['doc_json'], true);
+        $out['doc'] = studio_read_doc((string) $r['doc_json']);
     }
     return $out;
 }

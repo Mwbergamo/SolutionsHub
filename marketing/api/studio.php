@@ -98,7 +98,7 @@ switch ($action) {
         $row = studio_require_design($pdo, $id);
         $kind = ($body['kind'] ?? '') === 'template' ? 'template' : 'design';
         $title = isset($body['title']) ? $cleanTitle($body['title']) : ($row['kind'] === 'template' ? $row['title'] : $cleanTitle($row['title'] . ' (copy)'));
-        $copy = $insert($kind, $title, studio_clean_doc(json_decode((string) $row['doc_json'], true)), $row['thumb']);
+        $copy = $insert($kind, $title, studio_clean_doc(studio_read_doc((string) $row['doc_json'])), $row['thumb']);
         marketing_respond(200, ['ok' => true, 'design' => studio_design_row($copy)]);
 
     case 'remove':
@@ -124,7 +124,7 @@ switch ($action) {
         if ($json === false) {
             marketing_respond(404, ['ok' => false, 'error' => 'That version is no longer kept.']);
         }
-        marketing_respond(200, ['ok' => true, 'doc' => json_decode((string) $json, true)]);
+        marketing_respond(200, ['ok' => true, 'doc' => studio_read_doc((string) $json)]);
 
     case 'library':
         $rows = $pdo->query('SELECT * FROM studio_library WHERE deleted_at IS NULL ORDER BY type, pillar, id')->fetchAll(PDO::FETCH_ASSOC);

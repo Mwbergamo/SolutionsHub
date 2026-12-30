@@ -1,0 +1,6 @@
+/* Brand fonts, shared by Design Studio and Proposal Creator. */
+@font-face { font-family: 'CB Display'; font-weight: 400; src: url('display-400.ttf') format('truetype'); }
+@font-face { font-family: 'CB Display'; font-weight: 700; src: url('display-700.ttf') format('truetype'); }
+@font-face { font-family: 'CB Heading'; font-weight: 400; src: url('heading-400.ttf') format('truetype'); }
+@font-face { font-family: 'CB Body'; font-weight: 400; src: url('body-400.ttf') format('truetype'); }
+@font-face { font-family: 'CB Body'; font-weight: 700; src: url('body-700.ttf') format('truetype'); }
