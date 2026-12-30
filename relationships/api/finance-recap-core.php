@@ -618,6 +618,42 @@ function finance_recap_alerts_blocked(PDO $pdo): ?string
 }
 
 /**
+ * The months an account's agreement is judged on: this year through last month (in January: all of last
+ * year), or the last 12 months when it is billed once a year. Used by the Daily Digest alerts and the
+ * Client Finance headlines, so both call the same accounts losing.
+ */
+function finance_recap_judged_period(bool $billedAnnually, string $today): array
+{
+    $lastMonth = (new DateTimeImmutable(substr($today, 0, 7) . '-01'))->modify('-1 month');
+    $last = $lastMonth->format('Y-m');
+    return [
+        'from' => $billedAnnually ? $lastMonth->modify('-11 months')->format('Y-m') : $lastMonth->format('Y') . '-01',
+        'to' => $last,
+        'label' => $billedAnnually ? 'the last 12 months' : (substr($last, 5) === '12' ? 'all of ' . substr($last, 0, 4) : substr($last, 0, 4) . ' through ' . $lastMonth->format('M')),
+    ];
+}
+
+/** Corrected agreement revenue, cost and labor for a run of months of finance_recap_by_month(). */
+function finance_recap_actual_between(array $byMonth, string $from, string $to): array
+{
+    $s = ['revenue' => 0.0, 'cost' => 0.0, 'labor' => 0.0];
+    foreach ($byMonth as $m => $v) {
+        if ($m >= $from && $m <= $to) {
+            $s['revenue'] += $v['agr_revenue'] + $v['agr_prepaid'];
+            $s['cost'] += finance_recap_actual_cost($v);
+            $s['labor'] += $v['agr_labor'];
+        }
+    }
+    return $s;
+}
+
+/** No agreement revenue in the period: nothing to judge, so not a loss. */
+function finance_recap_is_loss(array $s): bool
+{
+    return $s['revenue'] >= 0.005 && $s['revenue'] - $s['cost'] <= -0.005;
+}
+
+/**
  * One customer's alerts, or null:
  *   loss  -- agreement margin (corrected, see FINANCE_RECAP_LABOR_COST) below 0% this year through last month (in January: all of last year).
  *            A customer billed once a year is judged on the last 12 months instead, so the months between
@@ -630,24 +666,14 @@ function finance_recap_alerts(PDO $pdo, int $cwCompanyId, bool $billedAnnually, 
     $today ??= finance_recap_today();
     $lastMonth = (new DateTimeImmutable(substr($today, 0, 7) . '-01'))->modify('-1 month');
     $last = $lastMonth->format('Y-m');
-    $yearAgo = $lastMonth->modify('-11 months')->format('Y-m');
-    $from = $billedAnnually ? $yearAgo : $lastMonth->format('Y') . '-01';
     $byMonth = finance_recap_by_month($pdo, $cwCompanyId, $today);
 
-    $revenue = $cost = 0.0;
-    foreach ($byMonth as $m => $v) {
-        if ($m >= $from && $m <= $last) {
-            $revenue += $v['agr_revenue'] + $v['agr_prepaid'];
-            $cost += finance_recap_actual_cost($v);
-        }
-    }
-    $loss = null;
-    if ($revenue >= 0.005 && $revenue - $cost <= -0.005) {
-        $loss = [
-            'period' => $billedAnnually ? 'the last 12 months' : (substr($last, 5) === '12' ? 'all of ' . substr($last, 0, 4) : substr($last, 0, 4) . ' through ' . $lastMonth->format('M')),
-            'revenue' => round($revenue, 2), 'cost' => round($cost, 2), 'amount' => round($cost - $revenue, 2), 'margin' => finance_recap_margin($revenue, $cost),
-        ];
-    }
+    $p = finance_recap_judged_period($billedAnnually, $today);
+    $s = finance_recap_actual_between($byMonth, $p['from'], $p['to']);
+    $loss = !finance_recap_is_loss($s) ? null : [
+        'period' => $p['label'], 'revenue' => round($s['revenue'], 2), 'cost' => round($s['cost'], 2),
+        'amount' => round($s['cost'] - $s['revenue'], 2), 'margin' => finance_recap_margin($s['revenue'], $s['cost']),
+    ];
 
     $history = [];
     $before = $lastMonth->modify('-12 months')->format('Y-m');

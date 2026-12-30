@@ -84,7 +84,13 @@
       sales_order: { data: null, loading: false, error: null }
     },
     gaugeDetail: null,  // { kind, loading, error, rows, expandedId } while a gauge's popover is open
-    bulkSync: { status: null, running: false, error: null, remaining: null }
+    bulkSync: { status: null, running: false, error: null, remaining: null },
+    // The home screen's headlines (2026-12-30), from api/headlines.php.
+    headlines: { data: null, loading: false, error: null },
+    belowBy: 'part',        // part | name: how the below-cost list is grouped
+    belowOpen: null,        // the expanded product or customer in that list
+    searchReady: false,     // the search box takes the cursor once, when the page first opens
+    headlineList: null      // the open "See all" list, a HEADLINE_LISTS key
   };
 
   // ---- helpers --------------------------------------------------------
@@ -149,6 +155,7 @@
       // every time someone returns to the search view.
       GAUGES.forEach(function (def) { loadGauge(def.key); });
       loadBulkSyncStatus();
+      loadHeadlines();
       // Deep link from a Relationships to-do ("linking back to the detail") --
       // ?cw_company_id=N jumps straight to that customer's dashboard,
       // skipping search. dashboard.php?action=summary resolves the real
@@ -285,6 +292,287 @@
 
   function gaugesHtml() {
     return '<div class="cf-gauges-wrap"><div class="cf-gauges-row">' + GAUGES.map(gaugeCardHtml).join('') + '</div>' + bulkSyncControlHtml() + '</div>';
+  }
+
+  // ---- headlines (2026-12-30) ---------------------------------------------
+  // The rules are in api/headlines-core.php. Everything below only shows and sorts what it returns.
+
+  var MINUS = '\u2212';
+  var LABOR_NOTE = 'The cost on this line is forecasted labor.';
+
+  function loadHeadlines() {
+    state.headlines.loading = true;
+    render();
+    api('api/headlines.php').then(function (r) {
+      state.headlines.loading = false;
+      if (r.data && r.data.ok) { state.headlines.data = r.data.headlines; state.headlines.error = null; }
+      else state.headlines.error = (r.data && r.data.error) || 'Could not load the headlines.';
+      render();
+    }).catch(function () {
+      state.headlines.loading = false;
+      state.headlines.error = 'Could not reach the server.';
+      render();
+    });
+  }
+
+  function money(n, cents) {
+    n = Number(n || 0);
+    var opts = { minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: cents ? 2 : 0 };
+    var t = Math.abs(n).toLocaleString('en-US', opts);
+    return (n < 0 && !/^[0.]+$/.test(t) ? MINUS : '') + '$' + t;
+  }
+  function percent(v) {
+    if (v == null) return '\u2014';
+    return (v < 0 ? MINUS : '') + (Math.abs(v) >= 1000 ? Math.round(Math.abs(v)).toLocaleString('en-US') : Math.abs(v).toFixed(1)) + '%';
+  }
+  function count(n, one, many) { return Number(n).toLocaleString('en-US') + ' ' + (n === 1 ? one : many || one + 's'); }
+  function sum(rows, key) { return rows.reduce(function (t, r) { return t + r[key]; }, 0); }
+  function monthName(m) { return new Date(m + '-02T12:00:00').toLocaleDateString('en-US', { month: 'long' }); }
+
+  // Same bands as the Agreement Profit gauges in Relationships (financeRecapLevel() there).
+  function profitLevel(v) {
+    if (v == null) return 'none';
+    v = Number(v.toFixed(1));
+    return v >= 50 ? 'gold' : v >= 20 ? 'green' : 'red';
+  }
+
+  function dialHtml(g, label) {
+    var fill = g.margin == null ? 0 : Math.max(0, Math.min(100, g.margin));
+    var arc = 'M8 46 A38 38 0 0 1 84 46';
+    return '<div class="hl-dial hl-' + profitLevel(g.margin) + '">' +
+      '<svg viewBox="0 0 92 52" aria-hidden="true"><path class="hl-dial-track" d="' + arc + '"></path>' +
+        (fill > 0 ? '<path class="hl-dial-fill" pathLength="100" stroke-dasharray="' + fill + ' 200" d="' + arc + '"></path>' : '') + '</svg>' +
+      '<div class="hl-dial-value">' + percent(g.margin) + '</div><div class="hl-dial-label">' + esc(label) + '</div>' +
+      '<div class="hl-dial-sub">' + money(g.profit) + ' on ' + money(g.revenue) + '</div></div>';
+  }
+
+  function companyHtml(r) {
+    return '<button type="button" class="hl-link" data-action="open-company" data-id="' + r.id + '" data-name="' + esc(r.name) + '">' + esc(r.name) + '</button>';
+  }
+
+  // What the loss comes from, in a few words. The figures are in the full list.
+  function lossReason(a) {
+    if (a.other_cost > a.revenue) return 'Products and expenses cost more than we bill';
+    return a.other_cost > 0 ? 'Labor uses more than what is left after products' : 'Labor costs more than we bill';
+  }
+
+  function belowTags(r) {
+    return (r.no_price ? ' <span class="hl-tag red">No price</span>' : '') +
+      (r.forecast_labor ? ' <span class="hl-tag" title="' + LABOR_NOTE + '">Forecasted labor</span>' : '') +
+      (r.catalog_cost ? ' <span class="hl-tag" title="The invoice line has no cost, so the Product Catalog\u2019s is used, as in Commissions.">Catalog cost</span>' : '');
+  }
+  function partHtml(r) {
+    return '<b>' + esc(r.part || 'No part number') + '</b>' + (r.description ? '<div class="hint">' + esc(r.description) + '</div>' : '');
+  }
+  function streakText(r) {
+    return r.streak === r.bills ? (r.bills === 1 ? 'Its only bill' : 'All ' + r.bills + ' bills') : 'Last ' + r.streak + ' of ' + r.bills + ' bills';
+  }
+
+  // The lists behind the board: rows, and the columns of each "See all" table and its download.
+  // Column: [heading, right-aligned, cell HTML, value for the download].
+  function headlineRows(key) {
+    var d = state.headlines.data;
+    var acc = d.agreements ? d.agreements.accounts : [];
+    if (key === 'top') return acc.filter(function (a) { return a.profit > 0; });
+    if (key === 'losses') return acc.filter(function (a) { return a.loss; }).reverse();
+    if (key === 'drops') {
+      return acc.filter(function (a) { return a.profit_before != null && a.profit < a.profit_before; })
+        .sort(function (a, b) { return (a.profit - a.profit_before) - (b.profit - b.profit_before); });
+    }
+    if (key === 'below') return d.below_cost ? d.below_cost.rows.filter(function (r) { return r.repeat; }) : [];
+    if (key === 'recent') return d.below_cost ? d.below_cost.rows.filter(function (r) { return !r.repeat; }) : [];
+    return d.commissions.rows;
+  }
+  var m0 = function (k) { return function (r) { return money(r[k]); }; };
+  var m2 = function (k) { return function (r) { return money(r[k], true); }; };
+  var v = function (k) { return function (r) { return r[k]; }; };
+  var ACCOUNT_COLS = [
+    ['Account', 0, function (a) { return companyHtml(a) + (a.annual ? '<div class="hint">Billed once a year: last 12 months</div>' : ''); }, v('name')],
+    ['Billed', 1, m0('revenue'), v('revenue')],
+    ['Labor at $90/hr', 1, m0('labor'), v('labor')],
+    ['Products and expenses', 1, m0('other_cost'), v('other_cost')],
+    ['Profit', 1, function (a) { return '<b class="' + (a.profit < 0 ? 'neg' : '') + '">' + money(a.profit) + '</b>'; }, v('profit')],
+    ['%', 1, function (a) { return '<span class="hl-' + profitLevel(a.margin) + '">' + percent(a.margin) + '</span>'; }, v('margin')],
+    ['Same months a year ago', 1, function (a) { return a.profit_before == null ? '\u2014' : money(a.profit_before); }, v('profit_before')],
+    ['', 0, function (a) { return '<a class="hl-link" href="../relationships/?cw_company=' + a.id + '" target="_blank" rel="noopener">Relationships</a>'; }, null]
+  ];
+  var BELOW_COLS = [
+    ['Customer', 0, companyHtml, v('name')],
+    ['Product', 0, function (r) { return partHtml(r) + belowTags(r); }, v('part')],
+    ['Description', 0, null, v('description')],
+    ['Qty', 1, function (r) { return r.qty.toLocaleString('en-US'); }, v('qty')],
+    ['Price each', 1, m2('unit_price'), v('unit_price')],
+    ['Cost each', 1, m2('unit_cost'), v('unit_cost')],
+    ['Loss, latest bill', 1, function (r) { return '<b class="neg">' + money(r.loss, true) + '</b><div class="hint">' + fmtMonthLabel(r.last_bill) + '</div>'; }, v('loss')],
+    ['Latest bill', 1, null, v('last_bill')],
+    ['Below cost', 0, function (r) { return streakText(r) + '<div class="hint">since ' + fmtMonthLabel(r.since) + '</div>'; }, streakText],
+    ['Loss, 12 months', 1, m2('year_loss'), v('year_loss')]
+  ];
+  var TYPE_LABELS = { agreement: 'Agreement', hardware: 'Hardware', service: 'Service' };
+  var COMMISSION_COLS = [
+    ['Invoice', 0, function (r) { return esc(r.invoice) + '<div class="hint">' + fmtDate(r.date + 'T12:00:00') + '</div>'; }, v('invoice')],
+    ['Date', 0, null, v('date')],
+    ['Customer', 0, companyHtml, v('name')],
+    ['Type', 0, function (r) { return TYPE_LABELS[r.type]; }, function (r) { return TYPE_LABELS[r.type]; }],
+    ['Item', 0, function (r) { return esc(r.item) + (r.ticket ? '<div class="hint">' + esc(r.ticket) + '</div>' : ''); }, v('item')],
+    ['Price', 1, m2('price'), v('price')],
+    ['Cost', 1, m2('cost'), v('cost')],
+    ['Loss', 1, function (r) { return '<b class="neg">' + money(r.loss, true) + '</b>'; }, v('loss')]
+  ];
+  var HEADLINE_LISTS = {
+    top: { title: 'Most profitable agreements', cols: ACCOUNT_COLS },
+    losses: { title: 'Agreements losing money', cols: ACCOUNT_COLS },
+    drops: { title: 'Profit down from a year ago', cols: ACCOUNT_COLS },
+    below: { title: 'Agreement lines below cost, bill after bill', cols: BELOW_COLS },
+    recent: { title: 'Agreement lines newly below cost', cols: BELOW_COLS },
+    commissions: { title: 'Lines that lost money in Commissions', cols: COMMISSION_COLS }
+  };
+
+  function headlineListModalHtml() {
+    var key = state.headlineList;
+    if (!key || !state.headlines.data) return '';
+    var list = HEADLINE_LISTS[key], rows = headlineRows(key);
+    var cols = list.cols.filter(function (c) { return c[2]; });
+    var cell = function (tag, c, html) { return '<' + tag + (c[1] ? ' class="r"' : '') + '>' + html + '</' + tag + '>'; };
+    return '<div class="cf-modal-backdrop" data-action="close-headline-list"><div class="cf-modal hl-modal" data-action="noop" role="dialog" aria-modal="true" aria-label="' + esc(list.title) + '">' +
+      '<div class="cf-modal-head"><h3>' + esc(list.title) + ' (' + rows.length + ')</h3><div class="hl-modal-actions">' +
+        '<button type="button" class="btn secondary small" data-action="download-headline-list">Download for Excel</button>' +
+        '<button type="button" class="cf-modal-close" data-action="close-headline-list" aria-label="Close">&times;</button></div></div>' +
+      '<div class="cf-modal-body"><table class="data"><thead><tr>' + cols.map(function (c) { return cell('th', c, esc(c[0])); }).join('') + '</tr></thead><tbody>' +
+        rows.map(function (r) { return '<tr>' + cols.map(function (c) { return cell('td', c, c[2](r)); }).join('') + '</tr>'; }).join('') +
+      '</tbody></table></div></div></div>';
+  }
+
+  function downloadHeadlineList() {
+    var key = state.headlineList, cols = HEADLINE_LISTS[key].cols.filter(function (c) { return c[3]; });
+    var q = function (x) {
+      x = x == null ? '' : x;
+      // A leading apostrophe keeps Excel from running text such as "=..." as a formula.
+      if (typeof x === 'string' && /^[=+\-@]/.test(x)) x = "'" + x;
+      return '"' + String(x).replace(/"/g, '""') + '"';
+    };
+    var csv = [cols.map(function (c) { return q(c[0]); }).join(',')].concat(headlineRows(key).map(function (r) {
+      return cols.map(function (c) { return q(c[3](r)); }).join(',');
+    })).join('\r\n');
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv' }));
+    a.download = HEADLINE_LISTS[key].title.replace(/,/g, '') + ' ' + state.headlines.data.today + '.csv';
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+  }
+
+  function panelHtml(key, title, sub, body, cls) {
+    var n = headlineRows(key).length;
+    return '<section class="card hl-panel' + (cls ? ' ' + cls : '') + '"><div class="hl-panel-head"><div><h3>' + esc(title) + '</h3><div class="hint">' + sub + '</div></div>' +
+      (n ? '<button type="button" class="hl-link" data-action="open-headline-list" data-list="' + key + '">See all ' + n + '</button>' : '') + '</div>' + body + '</section>';
+  }
+
+  function accountPanelHtml(key, title, sub, none) {
+    var rows = headlineRows(key).slice(0, 5);
+    if (!rows.length) return panelHtml(key, title, sub, '<div class="hint hl-none">' + none + '</div>');
+    return panelHtml(key, title, sub, '<table class="data"><thead><tr><th>Account</th>' +
+      (key === 'drops' ? '<th class="r">Year ago</th><th class="r">Now</th><th class="r">Change</th>' : '<th class="r">Billed</th><th class="r">' + (key === 'losses' ? 'Loss' : 'Profit') + '</th><th class="r">%</th>') + '</tr></thead><tbody>' +
+      rows.map(function (a) {
+        return '<tr><td>' + companyHtml(a) + (key === 'losses' ? '<div class="hint">' + lossReason(a) + '</div>' : '') + '</td>' +
+          (key === 'drops'
+            ? '<td class="r">' + money(a.profit_before) + '</td><td class="r">' + money(a.profit) + '</td><td class="r"><b class="neg">' + money(a.profit - a.profit_before) + '</b></td>'
+            : '<td class="r">' + money(a.revenue) + '</td><td class="r"><b class="' + (a.profit < 0 ? 'neg' : '') + '">' + money(Math.abs(a.profit)) + '</b></td><td class="r"><span class="hl-' + profitLevel(a.margin) + '">' + percent(a.margin) + '</span></td>') + '</tr>';
+      }).join('') + '</tbody></table>');
+  }
+
+  // Repeating below-cost lines, grouped by product or by customer; a row opens to show the other side.
+  function belowPanelHtml() {
+    var by = state.belowBy, other = by === 'part' ? 'name' : 'part';
+    var rows = headlineRows('below'), groups = {}, d = state.headlines.data.below_cost;
+    rows.forEach(function (r) { var k = by === 'part' ? r.part : String(r.id); (groups[k] = groups[k] || []).push(r); });
+    var keys = Object.keys(groups).sort(function (a, b) { return sum(groups[b], 'loss') - sum(groups[a], 'loss'); });
+    var toggle = '<div class="hl-toggle" role="group" aria-label="Group by">' + [['part', 'By product'], ['name', 'By customer']].map(function (t) {
+      return '<button type="button" data-action="below-by" data-by="' + t[0] + '" aria-pressed="' + (by === t[0]) + '">' + t[1] + '</button>';
+    }).join('') + '</div>';
+    var body;
+    if (!rows.length) body = '<div class="hint hl-none">No agreement line has been below cost three bills in a row.</div>';
+    else {
+      body = '<table class="data hl-below"><thead><tr><th>' + (by === 'part' ? 'Product' : 'Customer') + '</th><th class="r">' + (by === 'part' ? 'Customers' : 'Products') + '</th><th class="r">Loss, latest bills</th><th class="r">Loss, 12 months</th></tr></thead><tbody>' +
+        keys.slice(0, 8).map(function (k) {
+          var g = groups[k], open = state.belowOpen === k, first = g[0];
+          var name = by === 'part' ? esc(first.part || 'No part number') : esc(first.name);
+          var out = '<tr class="cf-invoice-row" data-action="below-open" data-key="' + esc(k) + '"><td><button type="button" class="hl-link hl-expand" aria-expanded="' + open + '">' + name + '</button>' +
+            (by === 'part' ? (g.every(function (r) { return r.no_price; }) ? ' <span class="hl-tag red">No price</span>' : '') + (first.forecast_labor ? ' <span class="hl-tag" title="' + LABOR_NOTE + '">Forecasted labor</span>' : '') + (first.description ? '<div class="hint">' + esc(first.description) + '</div>' : '') : '') +
+            '</td><td class="r">' + g.length + '</td><td class="r"><b class="neg">' + money(sum(g, 'loss'), true) + '</b></td><td class="r">' + money(sum(g, 'year_loss')) + '</td></tr>';
+          if (open) {
+            out += '<tr class="hl-detail"><td colspan="4"><table class="data"><thead><tr><th>' + (other === 'name' ? 'Customer' : 'Product') + '</th><th class="r">Qty</th><th class="r">Price each</th><th class="r">Cost each</th><th class="r">Loss</th><th>Below cost</th></tr></thead><tbody>' +
+              g.map(function (r) {
+                return '<tr><td>' + (other === 'name' ? companyHtml(r) + (r.no_price ? ' <span class="hl-tag red">No price</span>' : '') + (r.catalog_cost ? ' <span class="hl-tag">Catalog cost</span>' : '') : partHtml(r) + belowTags(r)) + '</td><td class="r">' + r.qty.toLocaleString('en-US') + '</td><td class="r">' + money(r.unit_price, true) + '</td><td class="r">' + money(r.unit_cost, true) +
+                  '</td><td class="r"><b class="neg">' + money(r.loss, true) + '</b></td><td>' + streakText(r) + ', since ' + fmtMonthLabel(r.since) + '</td></tr>';
+              }).join('') + '</tbody></table>' + (by === 'name' ? '<div class="hl-detail-foot"><button type="button" class="hl-link" data-action="open-company" data-id="' + first.id + '" data-name="' + esc(first.name) + '">Open ' + esc(first.name) + '</button></div>' : '') + '</td></tr>';
+          }
+          return out;
+        }).join('') + '</tbody></table>';
+      if (keys.length > 8) body += '<div class="hint hl-more">The 8 costliest of ' + keys.length + ' ' + (by === 'part' ? 'products' : 'customers') + '.</div>';
+    }
+    var recent = headlineRows('recent');
+    var foot = [];
+    if (recent.length) foot.push('<button type="button" class="hl-link" data-action="open-headline-list" data-list="recent">' + count(recent.length, 'more line') + '</button> ' + (recent.length === 1 ? 'is' : 'are') + ' below cost on the latest bill, but not three in a row yet.');
+    if (d.discounts.lines) foot.push('Discount lines aren\u2019t counted: ' + money(d.discounts.amount) + ' in the last 12 months.');
+    if (foot.length) body += '<div class="hint hl-foot">' + foot.join(' ') + '</div>';
+    return panelHtml('below', 'Below cost, bill after bill', 'Agreement lines where the cost was higher than the price on three or more bills in a row. They drop off once the price or cost is fixed in ConnectWise.', toggle + body);
+  }
+
+  function commissionPanelHtml(c) {
+    var month = monthName(c.month), sub, body;
+    if (!c.invoices) {
+      return panelHtml('commissions', 'Lost money in Commissions', month, '<div class="hint hl-none">Commissions has no closed invoices for ' + month + ' yet. <a class="hl-link" href="../commissions/">Open Commissions</a> to sync.</div>');
+    }
+    sub = month + ', closed invoices' + (c.synced_at ? ', synced ' + fmtDate(c.synced_at) : '');
+    if (!c.rows.length) body = '<div class="hint hl-none">No line lost money.</div>';
+    else {
+      body = '<div class="hl-types">' + ['agreement', 'hardware', 'service'].map(function (t) {
+        return '<div><span class="hint">' + TYPE_LABELS[t] + '</span><b>' + money(c.types[t].loss) + '</b><span class="hint">' + count(c.types[t].lines, 'line') + '</span></div>';
+      }).join('') + '</div><table class="data"><thead><tr><th>Item</th><th class="r">Price</th><th class="r">Cost</th><th class="r">Loss</th></tr></thead><tbody>' +
+        c.rows.slice(0, 5).map(function (r) {
+          return '<tr><td>' + esc(r.item) + '<div class="hint">' + companyHtml(r) + ', invoice ' + esc(r.invoice) + '</div></td><td class="r">' + money(r.price) + '</td><td class="r">' + money(r.cost) + '</td><td class="r"><b class="neg">' + money(r.loss) + '</b></td></tr>';
+        }).join('') + '</tbody></table>';
+    }
+    return panelHtml('commissions', 'Lost money in Commissions', sub, body);
+  }
+
+  function storyHtml(list, text, sub, bad) {
+    return '<button type="button" class="hl-story' + (bad ? ' bad' : '') + '" data-action="open-headline-list" data-list="' + list + '"' + (headlineRows(list).length ? '' : ' disabled') + '><span class="hl-story-text">' + text + '</span><span class="hint">' + sub + '</span></button>';
+  }
+
+  function headlinesHtml() {
+    var h = state.headlines, d = h.data;
+    if (!d) return '<div class="card hl-wait">' + (h.error ? esc(h.error) : 'Adding up every agreement\u2026') + '</div>';
+    var c = d.commissions, ag = d.agreements, out = '';
+    if (h.error) out += '<div class="banner error">' + esc(h.error) + '</div>';
+    if (!ag) out += '<div class="banner warn">Agreement profit isn\u2019t ready: the Billing Recap hasn\u2019t finished its first sync. It runs every night, or press Sync on any customer\u2019s Billing Recap in Relationships.</div>';
+    else if (d.recap.note) out += '<div class="banner warn">These numbers may be out of date: ' + esc(d.recap.note) + '.</div>';
+
+    var stories = '', panels = '';
+    if (ag) {
+      var losses = headlineRows('losses'), below = headlineRows('below'), top = headlineRows('top'), top5 = top.slice(0, 5);
+      var earned = sum(top, 'profit');
+      stories += storyHtml('top', top.length ? 'The top ' + top5.length + ' accounts bring in ' + Math.round(sum(top5, 'profit') / earned * 100) + '% of agreement profit' : 'No agreement has made a profit yet', money(sum(top5, 'profit')) + ' of ' + money(earned) + ' from profitable accounts');
+      stories += storyHtml('losses', losses.length ? count(losses.length, 'agreement account') + (losses.length === 1 ? ' is' : ' are') + ' losing money' : 'No agreement account is losing money', losses.length ? money(-sum(losses, 'profit')) + ' lost, ' + esc(ag.period) : esc(ag.period), losses.length);
+      stories += storyHtml('below', below.length ? count(below.length, 'agreement line') + (below.length === 1 ? ' is' : ' are') + ' below cost bill after bill' : 'No agreement line keeps billing below cost', money(sum(below, 'loss')) + ' on the latest bills, ' + money(sum(below, 'year_loss')) + ' in 12 months', below.length);
+    }
+    if (c.invoices) stories += storyHtml('commissions', c.rows.length ? count(c.rows.length, 'line') + ' lost money in ' + monthName(c.month) + ' commissions' : 'No line lost money in ' + monthName(c.month) + ' commissions', c.rows.length ? money(c.loss) + ' below cost' + (c.cut > 0 ? ', taking ' + money(c.cut) + ' off commissions' : '') : count(c.invoices, 'closed invoice'), c.rows.length);
+
+    out += '<div class="hl-lead' + (ag ? '' : ' no-dials') + '">';
+    if (ag) {
+      var g = ag.gauges;
+      out += '<section class="card hl-dials"><h3>Agreement profit, all customers</h3><div class="hl-dial-row">' + dialHtml(g.mtd, 'This month so far') + dialHtml(g.ytd, 'This year so far') + dialHtml(g.last_year, String(g.last_year.label).slice(0, 4)) + '</div>' +
+        '<div class="hint">Labor at $90 an hour. This month looks high until all its time is entered.' + (ag.unbilled.accounts ? ' This year includes ' + money(ag.unbilled.cost) + ' of cost on ' + count(ag.unbilled.accounts, 'account') + ' with agreement time but no agreement bill.' : '') + '</div></section>';
+    }
+    out += '<section class="card hl-stories">' + stories + '</section></div>';
+
+    if (ag) {
+      panels += '<div class="hl-cols">' +
+        accountPanelHtml('top', 'Most profitable agreements', esc(ag.period), 'No agreement has made a profit in this period.') +
+        accountPanelHtml('losses', 'Agreements losing money', esc(ag.period), 'No agreement has lost money in this period.') + '</div>' + belowPanelHtml();
+    }
+    panels += '<div class="hl-cols">' + (ag ? accountPanelHtml('drops', 'Profit down from a year ago', 'Same months, ' + (Number(d.today.slice(0, 4)) - 1) + ' against ' + d.today.slice(0, 4), ag.can_compare ? 'No account is earning less than it did.' : 'Back in February: January has no earlier year to compare with.') : '') + commissionPanelHtml(c) + '</div>';
+    return out + panels;
   }
 
   // ---- bulk sync (added 2026-11-06 -- "anyone with access to that card"
@@ -643,33 +931,26 @@
   }
 
   function searchViewHtml() {
-    var html = '<div class="cf-search-wrap">';
-    html += '<h2>Who are we meeting with?</h2>';
-    html += '<div class="view-sub">Type a customer or contact name to pull up their financial dashboard.</div>';
+    var d = state.headlines.data;
+    var synced = d && d.recap.synced_at ? 'Agreement numbers updated ' + fmtDate(d.recap.synced_at.replace(' ', 'T') + 'Z') + '.' : 'What is making money, and what is losing it.';
+    var html = '<div class="hl-head"><div><h2 class="view-title">Headlines</h2><div class="hint">' + esc(synced) + '</div></div>';
     html += '<div class="cf-search-box">';
-    html += '<input type="text" class="cf-search-input" id="cf-search-input" placeholder="Search customers…" value="' + esc(state.query) + '" autocomplete="off">';
-    html += '</div>';
-
-    if (state.searching) {
-      html += '<div class="cf-search-results"><div class="cf-search-empty">Searching…</div></div>';
-    } else if (state.results !== null) {
-      if (state.results.length === 0) {
-        html += '<div class="cf-search-results"><div class="cf-search-empty">No matching customers.</div></div>';
-      } else {
-        html += '<div class="cf-search-results">';
-        html += state.results.map(function (c, i) {
+    html += '<input type="text" class="cf-search-input" id="cf-search-input" aria-label="Find a customer" placeholder="Find a customer or contact\u2026" value="' + esc(state.query) + '" autocomplete="off">';
+    if (state.query.trim() !== '') {
+      if (state.searching) {
+        html += '<div class="cf-search-results"><div class="cf-search-empty">Searching\u2026</div></div>';
+      } else if (state.results !== null) {
+        html += '<div class="cf-search-results">' + (state.results.length === 0 ? '<div class="cf-search-empty">No matching customers.</div>' : state.results.map(function (c, i) {
           var via = c.matched_contact_name ? '<div class="via">via ' + esc(c.matched_contact_name) + '</div>' : '';
           return '<button class="cf-search-row" type="button" data-action="select-customer" data-idx="' + i + '">' +
             '<span><span class="name">' + esc(c.name) + '</span>' + via + '</span>' +
             '<span class="badges">' + badgesHtml(c) + '</span>' +
           '</button>';
-        }).join('');
-        html += '</div>';
+        }).join('')) + '</div>';
       }
     }
-    html += '</div>';
-    html += gaugesHtml();
-    return html;
+    html += '</div></div>';
+    return html + headlinesHtml() + '<h3 class="hl-section">Revenue</h3>' + gaugesHtml();
   }
 
   function sectionCardHtml(section) {
@@ -697,7 +978,7 @@
   function dashboardViewHtml() {
     var c = state.customer;
     var html = '<div>';
-    html += '<a href="#" class="cf-back" data-action="back-to-search">&larr; Back to search</a>';
+    html += '<a href="#" class="cf-back" data-action="back-to-search">&larr; Back to headlines</a>';
     html += '<div class="cf-cust-head"><div><h2 class="view-title">' + esc(c.name) + '</h2>';
     if (c.cw_company_id) html += '<div class="badges">' + badgesHtml(c) + '</div>';
     html += '</div>';
@@ -934,14 +1215,29 @@
       html += searchViewHtml();
     }
     html += '</main>';
-    html += gaugeDetailModalHtml();
+    html += gaugeDetailModalHtml() + headlineListModalHtml();
+
+    // Every render rebuilds the page, so put the cursor, focus and any open list's scroll back where they were.
+    var had = document.activeElement, wasSearch = had && had.id === 'cf-search-input', caret = wasSearch ? had.selectionStart : 0;
+    var focusSel = !wasSearch && had && root.contains(had) && had.getAttribute('data-action') ? ['data-action', 'data-list', 'data-by', 'data-id', 'data-gauge'].map(function (a) {
+      return had.hasAttribute(a) ? '[' + a + '="' + CSS.escape(had.getAttribute(a)) + '"]' : '';
+    }).join('') : null;
+    var body = root.querySelector('.cf-modal-body'), bodyTop = body ? body.scrollTop : 0;
 
     root.innerHTML = html;
 
+    body = root.querySelector('.cf-modal-body');
+    if (body) body.scrollTop = bodyTop;
     var input = document.getElementById('cf-search-input');
-    if (input) {
-      input.focus();
-      input.setSelectionRange(input.value.length, input.value.length);
+    if (input && !state.searchReady) {
+      state.searchReady = true;
+      input.focus({ preventScroll: true });
+    } else if (wasSearch && input) {
+      input.focus({ preventScroll: true });
+      input.setSelectionRange(caret, caret);
+    } else if (focusSel) {
+      var again = root.querySelector(focusSel);
+      if (again) again.focus({ preventScroll: true });
     }
   }
 
@@ -986,6 +1282,26 @@
       closeGaugeDetail();
     } else if (action === 'toggle-gauge-line') {
       toggleGaugeDetailRow(Number(el.getAttribute('data-id')));
+    } else if (action === 'open-company') {
+      state.headlineList = null;
+      window.scrollTo(0, 0);
+      selectCustomer({ cw_company_id: Number(el.getAttribute('data-id')), name: el.getAttribute('data-name') });
+    } else if (action === 'open-headline-list') {
+      state.headlineList = el.getAttribute('data-list');
+      render();
+    } else if (action === 'close-headline-list') {
+      state.headlineList = null;
+      render();
+    } else if (action === 'download-headline-list') {
+      downloadHeadlineList();
+    } else if (action === 'below-by') {
+      state.belowBy = el.getAttribute('data-by');
+      state.belowOpen = null;
+      render();
+    } else if (action === 'below-open') {
+      var bk = el.getAttribute('data-key');
+      state.belowOpen = state.belowOpen === bk ? null : bk;
+      render();
     } else if (action === 'run-bulk-sync') {
       e.preventDefault();
       if (!state.bulkSync.running) runBulkSync();
@@ -993,6 +1309,12 @@
       // swallow -- keeps a click inside the modal panel from bubbling up
       // to the backdrop's close-gauge-detail action
     }
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    if (state.headlineList) { state.headlineList = null; render(); }
+    else if (state.gaugeDetail) closeGaugeDetail();
   });
 
   boot();
